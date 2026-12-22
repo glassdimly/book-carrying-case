@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book case parts guide</title>
+<meta name="claude:search" content="An illustrated guide to a 3D-printed clamshell book case: a rotatable 3D model you can latch, unlatch, open and pull apart, with labelled cross-sections of the hinge, the gasket seal and the turn-lock levers. Reads like an engineering datasheet or an assembly manual.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#11131a,#e8ebf5);--mute:light-dark(#4a5063,#a4abc2);--zone:light-dark(#eef2ff,#141a2e);--rule:light-dark(#cfd6ea,#2a3250);--cob:#1240e0;--acc:#ff5a1f;
+--c-base:light-dark(#2f5bea,#5b82ff);--c-lid:light-dark(#b9c0d0,#7d879e);--c-lever:#ff5a1f;--c-rod:light-dark(#1b1d24,#e4e6ee);--c-clip:light-dark(#1b1d24,#e4e6ee);--c-gasket:#d61f45;--c-screw:light-dark(#7a8092,#b5bacb);--c-book:light-dark(#f2eee4,#d9d3c4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.5vw,46px)}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:10px}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 10px;max-width:68ch}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--cob);color:#fff;padding-block:clamp(20px,3vw,36px)}
+header p{color:#dfe6ff;margin-top:10px}
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;background:var(--zone);border:1px solid var(--rule);aspect-ratio:4/3;width:100%;overflow:hidden;touch-action:none}
+#view canvas{display:block;width:100%;height:100%}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
+#tip{position:absolute;left:10px;bottom:8px;font-size:13px;color:var(--mute);pointer-events:none}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 8px}
+button{font:600 15px/1.2 Inter,sans-serif;min-height:44px;padding:8px 10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:4px}
+button[aria-pressed=true]{background:var(--cob);border-color:var(--cob);color:#fff}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+#stepText{background:var(--zone);border-left:4px solid var(--acc);padding:12px 14px;margin-top:10px;min-height:96px}
+#stepText p{margin:0}
+.parts{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.parts li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;padding:7px 8px;border-radius:4px;cursor:pointer}
+.parts li:hover,.parts li.on{background:var(--zone)}
+.parts i{width:18px;height:18px;border-radius:3px;margin-top:3px;border:1px solid var(--rule)}
+.parts b{display:block;font-weight:600}
+.parts span{color:var(--mute);font-size:14px}
+.zone{background:var(--zone)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:760px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0;background:var(--bg);border:1px solid var(--rule);padding:12px}
+.zone figure{background:var(--bg)}
+figure svg{width:100%;height:auto;display:block}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+svg text{font-family:Inter,sans-serif;fill:currentColor}
+.lead{font-size:18px}
+ol.how{margin:6px 0 0;padding-left:22px}
+ol.how li{margin-bottom:6px;max-width:66ch}
+table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.scroll{overflow-x:auto}
+.k{font-family:"Space Grotesk",sans-serif;font-size:30px;font-weight:600;color:var(--cob)}
+:root[data-theme=dark] .k{color:#7d9bff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .k{color:#7d9bff}}
+@media(max-width:600px){table{font-size:14px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How the sealed book case works</h1>
+<p>The one-book Thinspace case, drawn from the same model the STL files come from. Drag to turn it, scroll or pinch to zoom, and use the buttons to open it step by step.</p>
+</div></header>
+
+<section class="band"><div class="wrap hero">
+<div>
+<div id="view"><div id="load">Loading the model…</div><div id="tip">Click a part to name it</div></div>
+<div class="steps">
+<button id="s0" aria-pressed="true">1. Latched shut</button>
+<button id="s1" aria-pressed="false">2. Levers turned out</button>
+<button id="s2" aria-pressed="false">3. Lid open</button>
+</div>
+<div class="row">
+<button id="explode" aria-pressed="false">Pull apart</button>
+<button id="ghost" aria-pressed="false">See-through lid</button>
+<button id="reset">Reset view</button>
+</div>
+<div id="stepText"></div>
+</div>
+<div>
+<h2>The parts</h2>
+<ul class="parts" id="parts"></ul>
+</div>
+</div></section>
+
+<section class="band zone" id="hinge"><div class="wrap">
+<h2>The hinge: a printed rod that can't slide out</h2>
+<p class="lead">Five knuckles alternate along the back: three on the base, two on the lid. A printed 5 mm rod runs through all five. It has a fixed head on one end and a snap clip on the other, so it can't slide out either way.</p>
+<div class="grid3">
+<figure><svg id="f-hl" role="img" aria-label="Cross-section through a lid knuckle: the rod has a small gap all round, so the lid turns."></svg><figcaption>Cut through a lid knuckle. The hole is 0.35 mm bigger than the rod all round, so the lid turns freely.</figcaption></figure>
+<figure><svg id="f-hb" role="img" aria-label="Cross-section through a base knuckle: the rod fits snugly."></svg><figcaption>Cut through a base knuckle. The fit is snug here, so the rod stays put while the lid turns on it.</figcaption></figure>
+<div>
+<h3>Putting it together</h3>
+<ol class="how">
+<li>Close the lid so the five knuckles line up.</li>
+<li>Push the rod in from the head end until the head touches the first knuckle.</li>
+<li>Press the clip sideways onto the groove poking out of the far end. It snaps on.</li>
+<li>To take it apart, lever the clip off with a small screwdriver. Each pin file has a spare clip.</li>
+</ol>
+</div>
+</div>
+<figure style="margin-top:18px"><svg id="f-hp" role="img" aria-label="Top view of both ends of the hinge: the head stops the rod at one end, the clip at the other."></svg><figcaption>Top view of the two ends of the hinge, cut through the middle of the rod. The head (left) and the clip (right) sit just outside the end knuckles.</figcaption></figure>
+</div></section>
+
+<section class="band" id="seal"><div class="wrap grid2">
+<div>
+<h2>The seal: a cord squeezed in a groove</h2>
+<p class="lead">A groove runs all the way round the top of the base. A loop of soft silicone cord lies in it. A ridge (the tongue) under the lid's rim presses down on the cord.</p>
+<p>When the levers are latched, the cord is squashed by 20%, from 2.62 mm to about 2.1 mm. A squashed cord pushes back against the lid and the groove, which seals the gap. The base's rim is 4.4 mm wider than its wall (the flange) to make room for the groove.</p>
+<p>The cord is bought, not printed: 2.62 mm soft (50A) silicone cord, about 700 mm per case. Cut it to length and join the ends with a dab of RTV silicone sealant.</p>
+</div>
+<figure><svg id="f-seal" role="img" aria-label="Cross-section through the front wall at the seam: the lid's tongue presses the cord into the groove in the base's rim."></svg><figcaption>Cut through the front wall, latched. This is drawn to scale from the model; the box is about 19 mm wide.</figcaption></figure>
+</div></section>
+
+<section class="band zone" id="levers"><div class="wrap">
+<h2>The levers: turn, pull down, click</h2>
+<p class="lead">Four levers, two on the front and one on each end, each turning on an M3 screw. Each one does two jobs: it pulls the lid down onto the cord, and it locks itself so it can't shake open.</p>
+<div class="grid2">
+<figure><svg id="f-lev" role="img" aria-label="Cross-section through a latched lever: it turns on a screw in a boss on the base, and its arm reaches over a ledge on the lid."></svg><figcaption>Cut through a front lever, latched, to scale. The lever sits on a post (the boss) on the base and turns on the screw. Its arm reaches into a slot in the lid's rim and presses down on a ledge inside it.</figcaption></figure>
+<div>
+<h3>What happens as you turn it shut</h3>
+<p>The underside of the arm has a gentle slope (the ramp), then a flat, then a small ridge. Inside the lid's slot is a ledge with a groove in it.</p>
+<figure><svg id="f-ramp" role="img" aria-label="Three stages of the lever arm sliding over the ledge: it touches, the ramp pushes the lid down, the ridge drops into the groove."></svg><figcaption>Side view along the arm's path. Heights are drawn 5 times taller than real so the 0.3 mm ridge shows.</figcaption></figure>
+</div>
+</div>
+<div class="grid3" style="margin-top:18px">
+<div><div class="k">1</div><h3>It reaches the ledge</h3><p>Turned in toward the case, the arm slides into the slot over the lid's ledge.</p></div>
+<div><div class="k">2</div><h3>The ramp pulls the lid down</h3><p>The ramp drops 0.7 mm, which pushes the lid down and squashes the cord. The slope is shallow enough that the cord's push can't drive the lever back out.</p></div>
+<div><div class="k">3</div><h3>The ridge clicks in</h3><p>At the end of the turn, a 0.3 mm ridge drops into the groove. You feel a click. To open it, you have to push it back over the ridge on purpose, so a bump in a bag won't do it.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="list"><div class="wrap grid2">
+<div>
+<h2>What to print</h2>
+<div class="scroll"><table>
+<tr><th>File</th><th>What it is</th></tr>
+<tr><td>…-sealed-base.stl</td><td>The base, with the groove and the four lever posts</td></tr>
+<tr><td>…-sealed-lid.stl</td><td>The lid, with the tongue and the four lever slots</td></tr>
+<tr><td>…-sealed-pin.stl</td><td>The hinge rod and two clips (one spare)</td></tr>
+<tr><td>…-sealed-levers.stl</td><td>The four levers</td></tr>
+<tr><td>…-sealed-gasket-tpu.stl</td><td>Only if you try a printed TPU gasket in place of the cord</td></tr>
+</table></div>
+</div>
+<div>
+<h2>What to buy</h2>
+<div class="scroll"><table>
+<tr><th>Part</th><th>Per case</th></tr>
+<tr><td>Soft silicone cord, 2.62 mm, 50A</td><td>About 700 mm</td></tr>
+<tr><td>M3×10 pan-head screws</td><td>4</td></tr>
+<tr><td>RTV silicone sealant</td><td>A dab, to join the cord's ends</td></tr>
+</table></div>
+<p style="margin-top:14px">The plain (unsealed) case has no levers, cord or screws. It closes with one springy tab on the front of the lid that snaps over a bump on the base.</p>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const PARTS = [
+  {k:"base", n:"Base", d:"Holds the book. The gasket groove runs round its rim; the four lever posts stick out from its sides.", c:"--c-base"},
+  {k:"lid", n:"Lid", d:"Swings on the hinge. A ridge (the tongue) under its rim presses on the cord; four slots in its rim take the lever arms.", c:"--c-lid"},
+  {k:"gasket", n:"Gasket (silicone cord)", d:"A loop of soft 2.62 mm cord lying in the groove. Squashing it seals the case.", c:"--c-gasket"},
+  {k:"lever", n:"Levers (4)", d:"Each turns on a screw. Turned in, its arm hooks into the lid, pulls it down and clicks.", c:"--c-lever"},
+  {k:"screw", n:"Screws (4, M3×10)", d:"Bought. Each holds one lever on its post and is what it turns on.", c:"--c-screw"},
+  {k:"rod", n:"Hinge rod", d:"Printed, 5 mm thick, with a head on one end. Runs through all five knuckles.", c:"--c-rod"},
+  {k:"clip", n:"Clip", d:"Printed. Snaps onto the groove at the rod's far end so the rod can't slide out.", c:"--c-clip"},
+  {k:"book", n:"Book", d:"One copy of Thinspace, 5.25 × 8 × 0.97 in, with 0.8 mm of room each side.", c:"--c-book"},
+];
+const STEPS = [
+  "<p><b>Latched shut.</b> All four lever arms are hooked into slots in the lid's rim. Their ramps hold the lid down on the cord, and a small ridge on each has clicked into a groove, so none of them can shake loose.</p>",
+  "<p><b>Levers turned out.</b> Each lever turns about a quarter turn outward on its screw. The first bit of the turn pushes the ridge back out of its groove, which is the click you feel. Once all four are out, the lid is free.</p>",
+  "<p><b>Lid open.</b> The lid swings up on the hinge rod. The rod stays in: its head is on one end and the clip on the other.</p>",
+];
+const probe = document.createElement("i");
+probe.style.display = "none"; document.body.append(probe);
+const col = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color || "#888"; };
+const $ = id => document.getElementById(id);
+
+// ---------- part list
+$("parts").innerHTML = PARTS.map(p => `<li data-k="${p.k}"><i style="background:var(${p.c})"></i><div><b>${p.n}</b><span>${p.d}</span></div></li>`).join("");
+
+// ---------- diagrams (filled once the data loads)
+const NS = "http://www.w3.org/2000/svg";
+function figure(svg, box, layers, labels, opt = {}) {
+  // box: [x0, z0, x1, z1] in mm (z up). layers: [path, fillVar, opacity]. labels: [text, tx, tz, ax, az]
+  const [x0, z0, x1, z1] = box, w = x1 - x0, h = z1 - z0, fs = opt.fs || w / 30;
+  svg.setAttribute("viewBox", `${x0} ${-z1} ${w} ${h}`);
+  const g = (opt.swap ? `<g transform="matrix(0,1,1,0,0,0)">` : "<g>") +
+    layers.filter(l => l[0]).map(([d, f, o]) => `<path d="${d}" fill="var(${f})" fill-opacity="${o ?? 1}" stroke="currentColor" stroke-width="${w / 900}" fill-rule="evenodd"/>`).join("") + "</g>";
+  const lab = labels.map(([t, tx, tz, ax, az, anchor]) => {
+    const line = ax === undefined ? "" : `<line x1="${tx}" y1="${-tz}" x2="${ax}" y2="${-az}" stroke="currentColor" stroke-width="${w / 600}"/><circle cx="${ax}" cy="${-az}" r="${w / 250}" fill="currentColor"/>`;
+    return `${line}<text x="${tx}" y="${-tz}" font-size="${fs}" text-anchor="${anchor || "start"}" dy="${anchor === "middle" ? 0 : fs * 0.35}" paint-order="stroke" stroke="var(--bg)" stroke-width="${fs * 0.25}">${t}</text>`;
+  }).join("");
+  svg.innerHTML = g + lab;
+}
+function drawRamp(S) {
+  // Side view along the arm's path, unrolled. The arm moves right as it latches.
+  // X (mm) runs along the path; heights are drawn 5x. The lever is fixed in
+  // height; the lid's ledge sits as high as it can without overlapping the arm.
+  const svg = $("f-ramp"), r = S.ramp, rd = S.detent, kx = 3, kz = 15;
+  const Xe = -4;                                   // where the ledge starts
+  // (X, height of the arm's underside above the latched flat); s = travel still to go
+  const arm = s => [[-3 - s, 0], [-2.4 - s, 0], [-1.6 - s, -rd], [-0.8 - s, 0], [1 - s, 0], [3 - s, r]];
+  const groove = X => (X > -2.6 && X < -0.6) ? (rd + 0.05) * (1 - Math.abs(X + 1.6)) : 0;
+  const under = (pts, X) => { for (let k = 0; k < pts.length - 1; k++) { const [x0, z0] = pts[k], [x1, z1] = pts[k + 1]; if (X >= x0 && X <= x1) return z0 + (z1 - z0) * (X - x0) / (x1 - x0 || 1); } return null; };
+  const rowH = 40, W = 19 * kx + 4;
+  const rows = [[7, "1. The arm reaches the ledge"], [5.5, "2. The ramp pushes the lid down"], [0, "3. The ridge clicks into the groove"]];
+  let out = "";
+  rows.forEach(([s, label], i) => {
+    const pts = arm(s);
+    let top = r;                                   // free lid: ledge top level with the ramp's high end
+    for (let X = Xe; X <= 9; X += 0.02) { const a = under(pts, X); if (a !== null) top = Math.min(top, a + groove(X)); }
+    const oy = i * rowH, base = oy + 7 + (r + 0.45) * kz;   // SVG y of height 0
+    const sx = X => 2 + (X + 10) * kx, sy = z => base - z * kz;
+    const armD = `M${sx(pts[0][0])},${sy(r + 0.45)} ` + pts.map(([X, z]) => `L${sx(X)},${sy(z)}`).join(" ") + ` L${sx(pts[pts.length - 1][0])},${sy(r + 0.45)} Z`;
+    const L = [];
+    for (let X = Xe; X <= 9; X += 0.1) L.push(`L${sx(X)},${sy(top - groove(X))}`);
+    const ledgeD = `M${sx(Xe)},${sy(top - 0.45)} ` + L.join(" ") + ` L${sx(9)},${sy(top - 0.45)} Z`;
+    out += `<text x="2" y="${oy + 4}" font-size="2.6">${label}</text>`;
+    out += `<path d="${ledgeD}" fill="var(--c-lid)" stroke="currentColor" stroke-width=".15"/>`;
+    out += `<path d="${armD}" fill="var(--c-lever)" stroke="currentColor" stroke-width=".15"/>`;
+    const dropMm = r - top;
+    if (i === 0) out += `<text x="${sx(1.2)}" y="${sy(top - 0.45) + 3.2}" font-size="2.2">lid's ledge</text><text x="${sx(-9.6)}" y="${sy(-rd) + 4}" font-size="2.2">lever arm, moving right →</text>`;
+    if (i > 0) out += `<text x="${sx(3.2)}" y="${sy(top) - 2}" font-size="2.2">lid ${dropMm.toFixed(2)} mm lower</text>`;
+    if (i === 2) out += `<text x="${sx(-1.6)}" y="${sy(top - 0.45) + 3.2}" font-size="2.2" text-anchor="middle">click</text>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} ${rowH * 3}`);
+  svg.innerHTML = out;
+}
+function diagrams(D) {
+  const S = D.size, X = D.sections, Wi = S.Wi, ax = D.axis.x, zc = D.zc;
+  const gm = Wi + S.back / 2;
+  figure($("f-seal"), [Wi - 6, -8, Wi + S.back + 14, 7],
+    [[X.seal.base, "--c-base"], [X.seal.lid, "--c-lid"], [X.seal.gasket, "--c-gasket"]],
+    [["Lid", Wi - 5, 3.5], ["Base", Wi - 5, -5], ["inside", Wi - 5, 0.4],
+     ["Tongue on the lid", Wi + S.back + 1, 3.2, gm, zc - 0.8],
+     ["Cord, squashed 20%", Wi + S.back + 1, -1.6, gm + 0.6, -2.2],
+     ["Groove", Wi + S.back + 1, -5, gm + 1.2, -3.0],
+     ["Flange", Wi + S.back + 1, -6.8, Wi + S.back - 0.4, -4.2]], {fs: 0.85});
+  const px = D.pivots[0][0];
+  figure($("f-lev"), [Wi - 4, -13, px + 14, 13],
+    [[X.lever.base, "--c-base"], [X.lever.lid, "--c-lid"], [X.lever.gasket, "--c-gasket"], [X.lever.lever, "--c-lever"], [X.lever.screw, "--c-screw"]],
+    [["Screw (M3×10)", px + 3.6, 10, px + 1.5, 8.6], ["Lever", px + 6, 4.6, px + 4.2, 4.6],
+     ["Post (boss) on the base", px + 1.2, -9.5, px + 1, -3],
+     ["Arm presses on the lid's ledge", Wi - 3.5, 12, Wi + S.wall + 2.9, S.vS + zc + 0.1],
+     ["Lid", Wi - 3, 5.5], ["Base", Wi - 3, -6], ["Cord", Wi - 3, -2.4, gm - 0.6, -2.2]], {fs: 1.05});
+  const hb = [ax - 8, -12, 4, 12];
+  figure($("f-hl"), hb, [[X.hinge_lid.base, "--c-base"], [X.hinge_lid.lid, "--c-lid"], [X.hinge_lid.rod, "--c-rod"]],
+    [["Lid knuckle", ax - 7.5, 9, ax - 3, 4], ["Rod", ax - 7.5, -9, ax, -1.2], ["Base", 0.5, -10], ["Lid", 0.5, 10.4]], {fs: 1.3});
+  figure($("f-hb"), hb, [[X.hinge_base.base, "--c-base"], [X.hinge_base.lid, "--c-lid"], [X.hinge_base.rod, "--c-rod"]],
+    [["Base knuckle", ax - 7.5, -10, ax - 3, -4], ["Rod", ax - 7.5, 9, ax, 1.2], ["Base", 0.5, -10], ["Lid", 0.5, 10.4]], {fs: 1.3});
+  // plan of both ends of the hinge (pre-cut and turned by the export script)
+  const hp = X.hinge_plan, svg = $("f-hp"), fs = 1.6;
+  const colr = {base: "--c-base", lid: "--c-lid", rod: "--c-rod", clip: "--c-clip"};
+  let out = Object.entries(hp.paths).map(([k, d]) => `<path d="${d}" fill="var(${colr[k]})" stroke="currentColor" stroke-width=".06" fill-rule="evenodd"/>`).join("");
+  out += `<text x="${hp.gap[0] + hp.gap[1] / 2}" y="${hp.h / 2}" font-size="3" text-anchor="middle" dy="1">⋯</text>`;
+  out += hp.labels.map(([t, x, y]) => t === "Rod"
+    ? `<text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" style="fill:var(--bg)">${t}</text>`
+    : `<text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" paint-order="stroke" stroke="var(--bg)" stroke-width=".4">${t}</text>`).join("");
+  svg.setAttribute("viewBox", `0 -3.4 ${hp.w} ${hp.h + 6.6}`);
+  svg.innerHTML = out;
+  drawRamp(S);
+}
+
+// ---------- 3D view
+const view = $("view");
+let renderer, scene, camera, controls, meshes = {}, lidPivot, leverPivots = [], D;
+let state = {lever: 0, lid: 0, ex: 0}, target = {lever: 0, lid: 0, ex: 0};
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function geom(p) {
+  const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(b(p.pos)), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(b(p.idx)), 1));
+  return g;
+}
+function kindOf(k) { return k.replace(/\d+$/, ""); }
+
+function build() {
+  renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  view.prepend(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(32, 4 / 3, 1, 3000);
+  camera.up.set(0, 0, 1);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a8, 0.75));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(200, -300, 400); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-300, 200, 100); scene.add(fill);
+
+  const ax = D.axis.x;
+  lidPivot = new THREE.Group(); lidPivot.position.set(ax, 0, 0); scene.add(lidPivot);
+  const PC = Object.fromEntries(PARTS.map(p => [p.k, p.c]));
+  for (const [k, p] of Object.entries(D.parts)) {
+    const kind = kindOf(k);
+    const mat = new THREE.MeshStandardMaterial({color: new THREE.Color(col(PC[kind])), flatShading: true, roughness: 0.6, metalness: kind === "screw" ? 0.5 : 0, transparent: true, opacity: 1});
+    const g = geom(p);
+    const m = new THREE.Mesh(g, mat);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), new THREE.LineBasicMaterial({color: 0x0a0d18, transparent: true, opacity: 0.35}));
+    m.add(edges);
+    m.userData.kind = kind;
+    meshes[k] = m;
+    if (k === "lid") { m.position.set(-ax, 0, 0); lidPivot.add(m); }
+    else if (kind === "lever") {
+      const i = +k.slice(5), [px, py] = D.pivots[i];
+      const g2 = new THREE.Group(); g2.position.set(px, py, 0); m.position.set(-px, -py, 0); g2.add(m); scene.add(g2);
+      leverPivots[i] = g2;
+    } else scene.add(m);
+  }
+  resetView();
+  const ro = new ResizeObserver(size); ro.observe(view); size();
+  $("load").remove();
+  renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", pick);
+  loop();
+}
+let down = [0, 0];
+function size() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+function resetView() {
+  const S = D.size;
+  controls.target.set(S.Wi / 2, S.Li / 2, 0);
+  camera.position.set(S.Wi * 2.5, -S.Li * 1.25, S.Li * 1.35);
+  controls.update();
+}
+function ease(a, b) { return reduce ? b : a + (b - a) * 0.12; }
+function apply() {
+  const S = D.size, ex = state.ex, zc = D.zc;
+  // levers turn out by up to 100 degrees about their screws
+  leverPivots.forEach(g => g.rotation.z = -state.lever * 100 * Math.PI / 180);
+  lidPivot.rotation.y = -state.lid * 115 * Math.PI / 180;
+  lidPivot.position.z = ex * 55;
+  meshes.gasket.position.z = ex * 26;
+  meshes.rod.position.set(-ex * 22, -ex * 25, 0);
+  meshes.clip.position.set(-ex * 22, ex * 18, 0);
+  meshes.book.visible = ex < 0.5;
+  D.pivots.forEach(([px, py], i) => {
+    const dy = py - S.Li / 2;
+    const out = i < 2 ? [1, 0] : [0, Math.sign(dy)];
+    leverPivots[i].position.set(px + out[0] * ex * 22, py + out[1] * ex * 22, ex * 12);
+    meshes["screw" + i].position.set(out[0] * ex * 22, out[1] * ex * 22, ex * 34);
+  });
+  meshes.lid.material.opacity = ghost ? 0.28 : 1;
+  meshes.lid.material.depthWrite = !ghost;
+}
+let ghost = false, sel = null;
+function loop() {
+  for (const k in state) state[k] = Math.abs(target[k] - state[k]) < 0.002 ? target[k] : ease(state[k], target[k]);
+  apply(); controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+function setStep(i) {
+  target.lever = i >= 1 ? 1 : 0; target.lid = i >= 2 ? 1 : 0;
+  [0, 1, 2].forEach(j => $("s" + j).setAttribute("aria-pressed", j === i));
+  $("stepText").innerHTML = STEPS[i];
+}
+function highlight(kind) {
+  sel = sel === kind ? null : kind;
+  for (const m of Object.values(meshes)) m.material.emissive = new THREE.Color(sel && m.userData.kind === sel ? 0x553300 : 0x000000);
+  document.querySelectorAll(".parts li").forEach(li => li.classList.toggle("on", li.dataset.k === sel));
+  const p = PARTS.find(p => p.k === sel);
+  $("tip").textContent = p ? p.n : "Click a part to name it";
+}
+function pick(e) {
+  if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const ray = new THREE.Raycaster(); ray.setFromCamera(v, camera);
+  const hits = ray.intersectObjects(Object.values(meshes).filter(m => m.visible && !(ghost && m.userData.kind === "lid")), false);
+  highlight(hits.length ? hits[0].object.userData.kind : sel);
+}
+[0, 1, 2].forEach(i => $("s" + i).addEventListener("click", () => setStep(i)));
+$("explode").addEventListener("click", e => { target.ex = target.ex ? 0 : 1; e.currentTarget.setAttribute("aria-pressed", !!target.ex); });
+$("ghost").addEventListener("click", e => { ghost = !ghost; e.currentTarget.setAttribute("aria-pressed", ghost); });
+$("reset").addEventListener("click", () => resetView());
+document.querySelectorAll(".parts li").forEach(li => li.addEventListener("click", () => highlight(li.dataset.k)));
+setStep(0);
+
+fetch("scene.json").then(r => r.json()).then(d => {
+  D = d; diagrams(d);
+  if (window.THREE && THREE.OrbitControls) build(); else $("load").textContent = "The 3D view could not load.";
+}).catch(() => { $("load").textContent = "The model could not load."; });
+}
+</script>
+</body>
+</html>

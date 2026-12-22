@@ -11,8 +11,11 @@ Hinge styles (--mode):
            full length of the hinge through holes in the lid knuckles. Its
            underside comes to a 45-degree point and the holes have pointed
            roofs, so it prints with no supports and needs no assembly.
-  pinned   two STLs (base, lid), each printed on its back, joined afterwards
-           by a 5 mm steel rod pushed through the knuckles.
+  pinned   three STLs (base, lid, pin), each printed lying down. The pin
+           file holds a printed 5 mm hinge rod with a head on one end and
+           two snap clips (one spare). Push the rod through the knuckles,
+           then press a clip into the groove at the far end: the head and
+           the clip stop it sliding out either way.
 
 Closures:
   default  one snap tab in the middle of the front. Light, quick, not sealed.
@@ -102,6 +105,7 @@ class Case:
         self.back = w + self.Fw                          # interior face to outer face at the rim
         self.ax = -self.back - (a.knuckle_r + a.knuckle_gap)   # hinge axis x (z = 0)
         self.ri = max(a.corner_r - w, 0.5)               # inside corner radius
+        self.neck_r = a.pin_d / 2 - 0.8                  # printed rod: groove for the clip
         if a.sealed:
             d = a.cord_d
             self.zc = max(a.pin_r_lid - a.pin_d / 2, 0.15)   # lid rides this high when latched
@@ -307,6 +311,46 @@ class Case:
         levers = [self.place(self.lever_local(), s) for s in sites]
         return bosses, slots, levers
 
+    # ---- printed hinge rod (pinned mode)
+    def pin_local(self):
+        """Printed hinge rod on the y axis (x = z = 0), head at the -y end, a
+        groove for the snap clip at the +y end. Flat underside so it prints
+        lying down, which puts its layers along its length."""
+        a = self.a
+        r, y0, y1, e = a.pin_d / 2, a.hinge_inset, self.Li - a.hinge_inset, a.end_gap
+        floor = CrossSection.square((40, 40)).translate((-20, -(r - a.pin_flat)))
+        g0, g1 = y1 + e, y1 + e + a.clip_t + 0.3          # groove
+        rod = along_y(CrossSection.circle(r, quality=SEG) ^ floor, y0 - e, g1 + 1.0)
+        head = along_y(CrossSection.circle(a.head_r, quality=SEG) ^ floor, y0 - e - a.head_t, y0 - e)
+        neck = along_y(CrossSection.circle(r + 1, quality=SEG) - CrossSection.circle(self.neck_r, quality=SEG), g0, g1)
+        return (rod + head) - neck
+
+    def clip_local(self):
+        """Snap clip, drawn in the (x, z) plane at y = 0, opening toward -z."""
+        a = self.a
+        ring = CrossSection.circle(a.head_r, quality=SEG) - CrossSection.circle(self.neck_r + 0.1, quality=SEG)
+        mouth = self.neck_r - a.clip_snap                 # half-width of the opening
+        ring = ring - CrossSection.square((2 * mouth, a.head_r + 1)).translate((-mouth, -a.head_r - 1))
+        return ring
+
+    def pin_assembled(self):
+        """Rod and clip where they sit in the closed case (base frame)."""
+        a = self.a
+        clip = along_y(self.clip_local(), self.Li - a.hinge_inset + a.end_gap + 0.15,
+                       self.Li - a.hinge_inset + a.end_gap + 0.15 + a.clip_t)
+        return (self.pin_local() + clip).translate((self.ax, 0, 0))
+
+    def pin_print(self):
+        """Rod lying flat along x, plus two clips (one spare), ready for the bed."""
+        rod = self.pin_local().transform([[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0]])   # y -> x
+        rod = rod.translate((0, 0, -rod.bounding_box()[2]))
+        lo = rod.bounding_box()
+        rod = rod.translate((-lo[0], -lo[1], 0))
+        w = rod.bounding_box()[4] + 3
+        clip = Manifold.extrude(self.clip_local(), self.a.clip_t)
+        clip = clip.translate((-clip.bounding_box()[0], -clip.bounding_box()[1], 0))
+        return union([rod, clip.translate((0, w, 0)), clip.translate((2 * self.a.head_r + 3, w, 0))])
+
     def levers_print(self):
         """All levers laid flat, upside down (ridge and ramp on top)."""
         parts = []
@@ -384,6 +428,11 @@ def check(case, base, lid, mode, log):
     else:
         bl, _ = case.snap_latch()          # the bump is meant to snap past the tab
         swing_base = base - bl
+    if mode == "pinned":
+        pin = case.pin_assembled()
+        if (pin ^ base).volume() > 0.01:
+            problems.append(f"hinge rod or clip hits the base ({(pin ^ base).volume():.2f} mm3)")
+        swing_base = swing_base + pin
     worst = 0.0
     for deg in range(0, 181, 5):
         worst = max(worst, (swing_base ^ case.open_lid(lid, deg)).volume())
@@ -431,12 +480,18 @@ def parse_args(argv=None):
     g.add_argument("--knuckle-r", dest="knuckle_r", type=float, default=5.5, help="knuckle radius (11 mm across)")
     g.add_argument("--knuckle-gap", dest="knuckle_gap", type=float, default=0.5, help="gap between knuckles and to the other half's wall")
     g.add_argument("--hinge-inset", dest="hinge_inset", type=float, default=3.0)
-    g.add_argument("--pin-d", dest="pin_d", type=float, default=5.0, help="hinge pin diameter: the steel rod (pinned) or the printed pin (inplace)")
+    g.add_argument("--pin-d", dest="pin_d", type=float, default=5.0, help="hinge pin diameter (printed in both modes)")
     g.add_argument("--pin-tip", dest="pin_tip", type=float, default=0.25, help="inplace: how far the printed pin's point reaches past its circle")
     g.add_argument("--pin-clear", dest="pin_clear", type=float, default=0.35, help="inplace: gap round the printed pin: raise if the hinge fuses")
     g.add_argument("--roof", type=float, default=0.6, help="how far a hole's pointed roof reaches past its circle")
-    g.add_argument("--pin-r-base", dest="pin_r_base", type=float, default=2.55, help="pinned: hole radius in base knuckles (snug)")
-    g.add_argument("--pin-r-lid", dest="pin_r_lid", type=float, default=2.75, help="pinned: hole radius in lid knuckles (turns freely)")
+    g.add_argument("--pin-r-base", dest="pin_r_base", type=float, default=2.65, help="pinned: hole radius in base knuckles (snug on the rod)")
+    g.add_argument("--pin-r-lid", dest="pin_r_lid", type=float, default=2.85, help="pinned: hole radius in lid knuckles (turns freely)")
+    g.add_argument("--pin-flat", dest="pin_flat", type=float, default=0.4, help="pinned: flat on the printed rod's underside so it lies on the bed")
+    g.add_argument("--head-r", dest="head_r", type=float, default=5.0, help="pinned: radius of the rod's head and of the clip")
+    g.add_argument("--head-t", dest="head_t", type=float, default=2.0, help="pinned: thickness of the rod's head")
+    g.add_argument("--clip-t", dest="clip_t", type=float, default=1.6, help="pinned: thickness of the snap clip")
+    g.add_argument("--clip-snap", dest="clip_snap", type=float, default=0.25, help="pinned: how much narrower the clip's mouth is than the groove (each side)")
+    g.add_argument("--end-gap", dest="end_gap", type=float, default=0.3, help="pinned: gap between the head or clip and the end knuckle")
     g = p.add_argument_group("snap latch, unsealed (mm)")
     g.add_argument("--tab-t", dest="tab_t", type=float, default=1.8, help="tab thickness")
     g.add_argument("--tab-w", dest="tab_w", type=float, default=24.0)
@@ -502,7 +557,8 @@ def main():
                 tl = save(to_bed(lid.rotate((0, 180, 0))), os.path.join(a.out, f"{tag}-lid.stl"))
                 log(f"    -> {tag}-base.stl {tb.extents.round(0)}  {tag}-lid.stl {tl.extents.round(0)}  "
                     f"~{(tb.volume + tl.volume) / 1000 * 1.24:.0f} g PLA if solid")
-                log(f"       hinge pin: {a.pin_d:g} mm steel rod, {case.hinge_len + 2:.0f} mm long")
+                tp = save(to_bed(case.pin_print()), os.path.join(a.out, f"{tag}-pin.stl"))
+                log(f"    -> {tag}-pin.stl (printed {a.pin_d:g} mm hinge rod + 2 clips, {tp.extents.round(0)})")
             if case.sealed:
                 tv = save(to_bed(case.levers_print()), os.path.join(a.out, f"{tag}-levers.stl"))
                 log(f"    -> {tag}-levers.stl ({len(case.latch_sites())} levers, {tv.extents.round(0)}); "
