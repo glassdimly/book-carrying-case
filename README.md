@@ -17,12 +17,14 @@ for each count you ask for.
 
 | `--mode` | Files | How it works |
 |---|---|---|
-| `inplace` (default) | `…-inplace.stl` | One print: base and lid lie side by side, open flat, already hinged. The knuckles are joined by 45-degree cones, so nothing needs assembling. Needs a bed about 2 × case width + 15 mm wide. |
-| `pinned` | `…-base.stl`, `…-lid.stl` | Two prints, each on its back, joined by a 3 mm steel rod pushed through the knuckles (the run prints its length). Use this when the open case doesn't fit the bed. If the rod is tight in the base knuckles, run a 3 mm drill through them. |
+| `inplace` (default) | `…-inplace.stl` | One print: base and lid lie side by side, open flat, already hinged. A solid 5 mm pin, printed as part of the base, runs through every knuckle, so nothing needs assembling. The pin's underside comes to a 45-degree point and the lid holes have pointed roofs, so it prints without supports. Needs a bed about 2 × case width + 15 mm wide. |
+| `pinned` | `…-base.stl`, `…-lid.stl` | Two prints, each on its back, joined by a 5 mm steel rod pushed through the knuckles (the run prints its length). Use this when the open case doesn't fit the bed. If the rod is tight in the base knuckles, run a 5 mm drill through them. |
 | `both` | all of the above | |
 
-The knuckles are 13 mm across (`--knuckle-r 6.5`) and the case has five of
-them, each about 38 mm long.
+The knuckles are 11 mm across (`--knuckle-r 5.5`) round a 5 mm pin
+(`--pin-d 5`), so about 2.4 mm of plastic surrounds the hole. The case has
+five knuckles, each about 38 mm long. The printed pin lies flat on the bed,
+so its layers run along its length, which is its strong direction.
 
 ## Sealed (splash-proof) cases: `--sealed`
 
@@ -36,7 +38,7 @@ them, each about 38 mm long.
   click. Opening means turning the lever back over the ridge, so it can't
   shake loose. The ramp is shallower than the friction angle, so it also
   can't be pushed open by the gasket.
-- **Hinge.** Pinned only. The cones in the print-in-place hinge have too much
+- **Hinge.** Pinned only. The printed pin in the in-place hinge has too much
   play to hold a gasket down along the back.
 - **Gasket choice:** `--gasket cord` (default) or `--gasket tpu`, which also
   writes a hollow TPU ring for the groove. TPU 95A is much stiffer than soft
@@ -47,7 +49,7 @@ them, each about 38 mm long.
 | Part | What | Notes |
 |---|---|---|
 | Gasket | Soft silicone cord, 50A, 0.103 in (2.62 mm). E.g. USA Sealing ZUSA-RC-575, 10 ft ([Amazon B07Y5N49TC](https://www.amazon.com/dp/B07Y5N49TC)), or the 25 ft ZUSA-RC-1536 ([B08ZLTG9F8](https://www.amazon.com/dp/B08ZLTG9F8)) | 700 mm per Thinspace case, so 10 ft makes 4 cases and the 25 ft roll makes 10. Soft (50A) needs about half the latch force of the usual 70A. |
-| Hinge pin | 3 mm steel rod, cut to length | Length printed by the run (201 mm for Thinspace). |
+| Hinge pin | 5 mm stainless steel rod, e.g. a 300 mm shaft ([ServoCity](https://www.servocity.com/5mm-x-300mm-stainless-steel-precision-shafting)), cut to length with a hacksaw | Length printed by the run (201 mm for Thinspace). |
 | Lever screws | 4 × M3×10 pan-head | Tighten until the lever turns with no up-and-down play. |
 
 Cut the cord 1 to 2 mm longer than printed, press it into the groove, and put
@@ -96,10 +98,10 @@ divided by the number of books.
 
 | Problem | Fix |
 |---|---|
-| in-place hinge prints fused | raise `--cone-clear` (0.45) and/or `--knuckle-gap` (0.5) |
+| in-place hinge prints fused | raise `--pin-clear` (0.35) and/or `--knuckle-gap` (0.5) |
 | latch too stiff, or the tab cracks | lower `--engage` (1.0) or `--tab-t` (1.8), or print in PETG |
 | latch too loose | raise `--engage` |
-| pinned: pin won't go in | drill 3 mm, or raise `--pin-r-base` (1.55) / `--pin-r-lid` (1.75) |
+| pinned: pin won't go in | drill 5 mm, or raise `--pin-r-base` (2.55) / `--pin-r-lid` (2.75) |
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
 | sealed: lever too loose / too stiff to click | change `--detent` (0.3) |
@@ -109,10 +111,10 @@ Run `--help` for every option.
 ## Print first
 
 1. `test-coupon/test-coupon-case-1book-inplace.stl`: a tiny case for a
-   40 × 60 × 20 mm "book", about 37 g. It tests the hinge and latch on your
-   printer before you spend 250 to 450 g on a real case.
+   40 × 60 × 20 mm "book", about 39 g. It tests the hinge and latch on your
+   printer before you spend 230 to 440 g on a real case.
    `test-coupon-case-1book-sealed-*.stl` does the same for the sealed
-   design (gasket groove, levers, pinned hinge), about 63 g.
+   design (gasket groove, levers, pinned hinge), about 59 g.
 2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint.
    Drop a book into it to check width and height.
 
@@ -126,15 +128,15 @@ listing and the cover file's spine width).
 
 | Books | Inside (mm) | Closed outside (mm) | In-place footprint × height |
 |---|---|---|---|
-| 1 | 134.9 × 204.8 × 26.2 | 139.8 × 209.6 × 30.2 | 299 × 210 × 25 |
-| 2 | 134.9 × 204.8 × 51.5 | 139.8 × 209.6 × 55.5 | 299 × 210 × 37 |
-| 3 | 134.9 × 204.8 × 76.7 | 139.8 × 209.6 × 80.7 | 299 × 210 × 50 |
-| 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 106.0 | 299 × 210 × 63 |
-| 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 131.2 | 299 × 210 × 75 |
+| 1 | 134.9 × 204.8 × 26.2 | 139.8 × 209.6 × 30.2 | 297 × 210 × 25 |
+| 2 | 134.9 × 204.8 × 51.5 | 139.8 × 209.6 × 55.5 | 297 × 210 × 37 |
+| 3 | 134.9 × 204.8 × 76.7 | 139.8 × 209.6 × 80.7 | 297 × 210 × 50 |
+| 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 106.0 | 297 × 210 × 63 |
+| 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 131.2 | 297 × 210 × 75 |
 
 In-place cases fit a 300 mm+ bed (Neptune 3 Max). The pinned halves are about
-157 × 210 mm, so they fit a 220 mm bed (Ender 3).
+155 × 210 mm, so they fit a 220 mm bed (Ender 3).
 
 Sealed cases are 148.5 × 218.4 mm at the rim. With the knuckles and lever
-bosses, the base needs about 171 × 236 mm of bed, so the Neptune 3 Max.
-Each sealed case is 306 to 516 g of PLA if printed solid.
+bosses, the base needs about 169 × 236 mm of bed, so the Neptune 3 Max.
+Each sealed case is 290 to 497 g of PLA if printed solid.

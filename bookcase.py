@@ -7,10 +7,12 @@ prints on its back (outer face on the bed) with no supports.
 
 Hinge styles (--mode):
   inplace  one STL: base and lid side by side, already hinged, printed open.
-           The knuckles are joined by 45-degree cones, so the hinge prints
-           with no supports and needs no assembly.
+           A solid 5 mm pin, printed as part of the base knuckles, runs the
+           full length of the hinge through holes in the lid knuckles. Its
+           underside comes to a 45-degree point and the holes have pointed
+           roofs, so it prints with no supports and needs no assembly.
   pinned   two STLs (base, lid), each printed on its back, joined afterwards
-           by a 3 mm steel rod pushed through the knuckles.
+           by a 5 mm steel rod pushed through the knuckles.
 
 Closures:
   default  one snap tab in the middle of the front. Light, quick, not sealed.
@@ -63,20 +65,16 @@ def along_x(cs, x0, x1):
     return Manifold.extrude(cs, x1 - x0).transform([[0, 0, 1, x0], [1, 0, 0, 0], [0, 1, 0, 0]])
 
 
-def cone_y(x, y, z, length, r0, r1, direction):
-    """Truncated cone on an axis parallel to y, starting at y and running
-    `length` in `direction` (+1 or -1), radius r0 at the start, r1 at the end."""
-    c = Manifold.cylinder(length, r0, r1, quality=SEG)
-    c = c.rotate((-90, 0, 0)) if direction > 0 else c.rotate((90, 0, 0))
-    return c.translate((x, y, z))
-
-
-def teardrop(r, up):
-    """Circle with a 45-degree point, so a horizontal hole prints without
-    support. up=+1 points toward +z, -1 toward -z (in the (x, z) section)."""
+def teardrop(r, up, cap=None):
+    """Circle with a 45-degree point, so a horizontal hole (or pin) prints
+    without support. up=+1 points toward +z, -1 toward -z (in the (x, z)
+    section). cap clips the point at that radius, leaving a short flat."""
     circ = CrossSection.circle(r, quality=SEG)
     k = r * math.sqrt(0.5)
-    return circ + CrossSection.hull_points([(-k, up * k), (k, up * k), (0, up * r * math.sqrt(2))])
+    v = CrossSection.hull_points([(-k, up * k), (k, up * k), (0, up * r * math.sqrt(2))])
+    if cap is not None:
+        v = v ^ CrossSection.circle(cap, quality=SEG)
+    return circ + v
 
 
 def spin_z(m, cx, cy, deg):
@@ -194,22 +192,20 @@ class Case:
         lid_k = union([along_y(prof["lid"], *segs[i]) for i in range(1, k, 2)])
 
         if mode == "inplace":
-            rc, Lc, c = a.cone_r, a.cone_len, a.cone_clear
-            males, sockets = [], []
-            for i in range(k - 1):
-                ye, ys = segs[i][1], segs[i + 1][0]
-                if i % 2 == 0:   # base knuckle then lid knuckle: cone points +y
-                    start, d = ye, 1
-                else:            # lid knuckle then base knuckle: cone points -y
-                    start, d = ys, -1
-                males.append(cone_y(ax, start - d * 0.5, 0, Lc + 0.5, rc + 0.5, rc - Lc, d))
-                sockets.append(cone_y(ax, start, 0, Lc + c,
-                                      rc + c * math.sqrt(2), rc - Lc - c + c * math.sqrt(2), d))
-            base_k = base_k + union(males)
-            lid_k = lid_k - union(sockets)
+            # Solid pin, part of the base, through every knuckle. It prints with
+            # the case open: base frame +z is up, so its point faces -z (down)
+            # and bridges from one base knuckle to the next. The lid hole is
+            # round, big enough for the pin's point at every angle, with a
+            # pointed roof (lid frame -z is up when printed open).
+            r, t, c = a.pin_d / 2, a.pin_tip, a.pin_clear
+            pin = along_y(teardrop(r, -1, cap=r + t), y0, y1).translate((ax, 0, 0))
+            rh = r + t + c
+            hole = along_y(teardrop(rh, -1, cap=rh + a.roof), -1, Li + 1).translate((ax, 0, 0))
+            base_k = base_k + pin
+            lid_k = lid_k - hole
         else:  # pinned: teardrop holes, pointing up in each half's print orientation
-            hb = along_y(teardrop(a.pin_r_base, +1), -1, Li + 1).translate((ax, 0, 0))
-            hl = along_y(teardrop(a.pin_r_lid, -1), -1, Li + 1).translate((ax, 0, 0))
+            hb = along_y(teardrop(a.pin_r_base, +1, cap=a.pin_r_base + a.roof), -1, Li + 1).translate((ax, 0, 0))
+            hl = along_y(teardrop(a.pin_r_lid, -1, cap=a.pin_r_lid + a.roof), -1, Li + 1).translate((ax, 0, 0))
             base_k = base_k - hb
             lid_k = lid_k - hl
         return base_k, lid_k
@@ -432,15 +428,15 @@ def parse_args(argv=None):
     g.add_argument("--lip-h", dest="lip_h", type=float, default=2.0, help="unsealed: height of the lap lip at the seam")
     g.add_argument("--lip-clear", dest="lip_clear", type=float, default=0.25)
     g = p.add_argument_group("hinge (mm)")
-    g.add_argument("--knuckle-r", dest="knuckle_r", type=float, default=6.5, help="knuckle radius (13 mm across)")
+    g.add_argument("--knuckle-r", dest="knuckle_r", type=float, default=5.5, help="knuckle radius (11 mm across)")
     g.add_argument("--knuckle-gap", dest="knuckle_gap", type=float, default=0.5, help="gap between knuckles and to the other half's wall")
     g.add_argument("--hinge-inset", dest="hinge_inset", type=float, default=3.0)
-    g.add_argument("--cone-r", dest="cone_r", type=float, default=4.5)
-    g.add_argument("--cone-len", dest="cone_len", type=float, default=3.5)
-    g.add_argument("--cone-clear", dest="cone_clear", type=float, default=0.45, help="print-in-place cone clearance: raise if the hinge fuses")
-    g.add_argument("--pin-d", dest="pin_d", type=float, default=3.0, help="pinned: hinge pin diameter (3 mm steel rod)")
-    g.add_argument("--pin-r-base", dest="pin_r_base", type=float, default=1.55, help="pinned: hole radius in base knuckles (snug)")
-    g.add_argument("--pin-r-lid", dest="pin_r_lid", type=float, default=1.75, help="pinned: hole radius in lid knuckles (turns freely)")
+    g.add_argument("--pin-d", dest="pin_d", type=float, default=5.0, help="hinge pin diameter: the steel rod (pinned) or the printed pin (inplace)")
+    g.add_argument("--pin-tip", dest="pin_tip", type=float, default=0.25, help="inplace: how far the printed pin's point reaches past its circle")
+    g.add_argument("--pin-clear", dest="pin_clear", type=float, default=0.35, help="inplace: gap round the printed pin: raise if the hinge fuses")
+    g.add_argument("--roof", type=float, default=0.6, help="how far a hole's pointed roof reaches past its circle")
+    g.add_argument("--pin-r-base", dest="pin_r_base", type=float, default=2.55, help="pinned: hole radius in base knuckles (snug)")
+    g.add_argument("--pin-r-lid", dest="pin_r_lid", type=float, default=2.75, help="pinned: hole radius in lid knuckles (turns freely)")
     g = p.add_argument_group("snap latch, unsealed (mm)")
     g.add_argument("--tab-t", dest="tab_t", type=float, default=1.8, help="tab thickness")
     g.add_argument("--tab-w", dest="tab_w", type=float, default=24.0)
@@ -473,7 +469,7 @@ def main():
     counts = [int(c) for c in a.counts.split(",") if c.strip()]
     modes = ["inplace", "pinned"] if a.mode == "both" else [a.mode]
     if a.sealed and modes != ["pinned"]:
-        print("note: --sealed uses the pinned hinge (print-in-place cones have too much play to hold a gasket)")
+        print("note: --sealed uses the pinned hinge (the print-in-place pin has too much play to hold a gasket)")
         modes = ["pinned"]
     os.makedirs(a.out, exist_ok=True)
     log = print
