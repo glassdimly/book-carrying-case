@@ -20,10 +20,15 @@ Hinge styles (--mode):
 Closures:
   default  one snap tab in the middle of the front. Light, quick, not sealed.
   --sealed splash-proof: a silicone cord (or printed TPU) gasket in a groove
-           round the rim, a tongue on the lid that presses into it, and four
-           turn-lock levers (two front, one each end) that pull the lid down
-           onto the gasket and click into a detent so they can't shake open.
-           Sealed cases always use the pinned hinge.
+           round the rim and a tongue on the lid that presses into it. Four
+           latches (two front, one each end) pull the lid down onto the
+           gasket and click into a detent so they can't shake open:
+             pinned   turn-lock levers on M3 screws, printed separately.
+             inplace  latch straps, hinged on the lid's top edge and printed
+                      with it (lying flat, folded out). Swing a strap down:
+                      its hook slides under the base rim, a ramp pulls the
+                      lid down, and a ridge clicks into a groove. No screws,
+                      no assembly: the whole case is one print.
 
 Example (Thinspace by Jeremiah John, 5.25 x 8 in, 0.97 in thick):
   python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \\
@@ -80,6 +85,19 @@ def teardrop(r, up, cap=None):
     return circ + v
 
 
+def lift_limit(hole, pin, sign):
+    """How far `pin` can move along z (sign +1 up, -1 down) and stay inside
+    `hole`, both (x, z) cross-sections that start concentric."""
+    lo, hi = 0.0, 5.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if (pin.translate((0, sign * mid)) - hole).area() < 1e-4:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
 def spin_z(m, cx, cy, deg):
     return m.translate((-cx, -cy, 0)).rotate((0, 0, deg)).translate((cx, cy, 0))
 
@@ -91,8 +109,8 @@ def union(parts):
 
 # ---------------------------------------------------------------- design
 class Case:
-    def __init__(self, a, n):
-        self.a, self.n = a, n
+    def __init__(self, a, n, mode="pinned"):
+        self.a, self.n, self.mode = a, n, mode
         w, f = a.wall, a.floor
         # interior: x across the book's width, y along its height, z = stack
         self.Wi = a.book_w + 2 * a.clear_xy
@@ -108,13 +126,15 @@ class Case:
         self.neck_r = a.pin_d / 2 - 0.8                  # printed rod: groove for the clip
         if a.sealed:
             d = a.cord_d
-            self.zc = max(a.pin_r_lid - a.pin_d / 2, 0.15)   # lid rides this high when latched
+            self.zc = self.hinge_rise()                  # lid rides this high when latched
             self.Gw = a.groove_w_factor * d
             self.Gd = (a.tongue_h - self.zc) + d * (1 - a.compress)
             self.g_mid = self.back / 2                   # groove centre line, offset from interior
             self.ramp = a.compress * d + 0.2             # lever pull-down
             self.vS = 1.6                                # keeper ledge top, above the lid rim
             self.vP0 = self.vS + self.zc + self.ramp     # lever underside, world z
+            if mode == "inplace":
+                self.strap_setup()
 
     def off(self, o):
         """Interior footprint grown by o (concentric rounded rectangle)."""
@@ -311,6 +331,111 @@ class Case:
         levers = [self.place(self.lever_local(), s) for s in sites]
         return bosses, slots, levers
 
+    def hinge_rise(self):
+        """How far the gasket can push the lid up at the hinge: the play
+        between pin and holes, taken from their actual (pointed) shapes. The
+        groove depth and the latches are set so the gasket is squeezed by
+        --compress with the lid that high."""
+        a, r = self.a, self.a.pin_d / 2
+        if self.mode == "inplace":
+            rh = r + a.pin_tip + a.pin_clear
+            return lift_limit(teardrop(rh, -1, cap=rh + a.roof), teardrop(r, -1, cap=r + a.pin_tip), -1)
+        rod = CrossSection.circle(r, quality=SEG)
+        rb, rl = a.pin_r_base, a.pin_r_lid
+        return (lift_limit(teardrop(rb, +1, cap=rb + a.roof), rod, +1)        # rod up in the base hole
+                + lift_limit(teardrop(rl, -1, cap=rl + a.roof), rod, -1))     # lid up round the rod
+
+    # ---- latch straps (sealed, print in place)
+    # Local frame as for the levers: u outward from the wall's outer face, t
+    # along the wall, z as in the lid's frame (closed, before the zc lift).
+    # The strap hangs from a hinge at the lid's top edge, axis along t.
+    def strap_setup(self):
+        a, Fw = self.a, self.Fw
+        kr, st = a.strap_kr, a.strap_t
+        # hinge axis: the knuckle clears the lid wall and the strap plate clears
+        # both flanges by 0.4 mm; the knuckle's top is flush with the lid's top
+        self.uH = max(kr + 0.4, Fw + 0.4 + st - kr)
+        self.zH = self.Hh - kr
+        self.u_plate = self.uH + kr - st                  # strap plate's inner face
+        self.z_ceil = -a.flange_h                         # underside of the base flange (world z)
+        self.z_top = self.z_ceil - self.zc                # hook's flat top, lid frame: touches the flange underside when latched
+        self.s_ramp = a.compress * a.cord_d + 0.2         # ramp at the hook's tip
+        u_tip = 0.5
+        self.u_tip = u_tip
+        self.u_f0 = u_tip + self.s_ramp / math.tan(math.radians(a.strap_ramp_deg))
+        self.u_rc = self.u_f0 + 0.4 + 0.45                # detent ridge centre
+        if self.u_rc + 0.45 + 0.3 > Fw:
+            raise SystemExit("latch strap: hook doesn't fit under the flange; raise --flange or --strap-ramp-deg")
+        self.z_hb = self.z_top - self.s_ramp - 2.0        # hook's underside at the tip; it slopes down
+        self.z_root = self.z_top - 4.0                    # to here at the strap, so the root is thick
+        self.z_bot = self.z_root - a.strap_tab            # pull tab below the hook
+
+    def strap_local(self):
+        """One strap, closed. Its knuckle hole's pointed roof and its knuckle's
+        flat face both point the way they must when the strap is folded out
+        90 degrees for printing (roof up, flat on the bed)."""
+        a = self.a
+        kr, sw, uH, zH = a.strap_kr, a.strap_w / 2, self.uH, self.zH
+        rp = a.strap_pin_d / 2
+        rh = rp + a.pin_tip + a.pin_clear
+        knuckle = (teardrop(kr, +1).rotate(-90) ^ CrossSection.square((2 * kr, 4 * kr)).translate((-kr, -2 * kr)))
+        strap = along_y(knuckle.translate((uH, zH)), -sw, sw)
+        strap = strap + box(self.u_plate, -sw, self.z_bot, uH + kr, sw, zH)
+        d, zt, s = a.detent, self.z_top, self.s_ramp
+        r0, r1 = self.u_rc - 0.45, self.u_rc + 0.45
+        hook = CrossSection([[(self.u_tip, self.z_hb), (self.u_plate + 0.01, self.z_root), (self.u_plate + 0.01, zt),
+                              (r1, zt), (r1 - d, zt + d), (r0 + d, zt + d), (r0, zt), (self.u_f0, zt),
+                              (self.u_tip, zt - s)]])
+        strap = strap + along_y(hook, -sw, sw)
+        hole = teardrop(rh, +1, cap=rh + a.roof).rotate(90).translate((uH, zH))
+        return strap - along_y(hole, -sw - 1, sw + 1)
+
+    def strap_knuckles_local(self):
+        """Lid knuckles either side of the strap, and the pin (part of the lid)
+        that bridges between them through the strap's knuckle."""
+        a, w = self.a, self.a.wall
+        kr, sw, g, lk, uH, zH, Hh = a.strap_kr, a.strap_w / 2, a.knuckle_gap, a.strap_lk, self.uH, self.zH, self.Hh
+        td = teardrop(kr, +1).translate((uH, zH))
+        seg = CrossSection.square((0.01, Hh - (zH - kr))).translate((-w / 2, zH - kr))
+        prof = CrossSection.batch_hull([td, seg]) ^ CrossSection.square((40, 40)).translate((-20, Hh - 40))
+        ks = union([along_y(prof, sw + g, sw + g + lk), along_y(prof, -sw - g - lk, -sw - g)])
+        rp = a.strap_pin_d / 2
+        pin = along_y(teardrop(rp, +1, cap=rp + a.pin_tip).translate((uH, zH)), -sw - g - lk / 2, sw + g + lk / 2)
+        return ks + pin
+
+    def strap_lid_cut_local(self):
+        """Room in the lid's flange chamfer for the strap's knuckle to turn."""
+        a = self.a
+        kr, sw, g = a.strap_kr, a.strap_w / 2, a.knuckle_gap
+        cyl = along_y(CrossSection.circle(kr + g, quality=SEG).translate((self.uH, self.zH)), -sw - g, sw + g)
+        return cyl ^ box(0, -sw - 2, -1, self.uH + kr + 2, sw + 2, self.Hh + 2)
+
+    def strap_base_cut_local(self):
+        """Under the base flange at a strap: the chamfer is cut away so the
+        hook fits under a flat ledge (it prints as a bridge between the
+        chamfer either side), with a groove in it for the detent ridge."""
+        a, Fw = self.a, self.Fw
+        hw = a.strap_w / 2 + 0.8
+        zc_ = self.z_ceil
+        room = box(0, -hw, zc_ - Fw - 1.5, Fw + 1, hw, zc_)
+        dd = a.detent + 0.1
+        groove = CrossSection([[(self.u_rc - 0.6, zc_ - 0.01), (self.u_rc + 0.6, zc_ - 0.01),
+                                (self.u_rc + 0.6 - dd, zc_ + dd), (self.u_rc - 0.6 + dd, zc_ + dd)]])
+        return room + along_y(groove, -hw, hw)
+
+    def strap_pose(self, m, deg):
+        """Swing a local strap open by `deg` (0 closed, 90 folded out flat)."""
+        return m.translate((-self.uH, 0, -self.zH)).rotate((0, -deg, 0)).translate((self.uH, 0, self.zH))
+
+    def straps(self, deg):
+        return [self.place(self.strap_pose(self.strap_local(), deg), s) for s in self.latch_sites()]
+
+    def strap_latch(self):
+        sites = self.latch_sites()
+        return (union([self.place(self.strap_base_cut_local(), s) for s in sites]),
+                union([self.place(self.strap_lid_cut_local(), s) for s in sites]),
+                union([self.place(self.strap_knuckles_local(), s) for s in sites]))
+
     # ---- printed hinge rod (pinned mode)
     def pin_local(self):
         """Printed hinge rod on the y axis (x = z = 0), head at the -y end, a
@@ -376,6 +501,9 @@ class Case:
     def build(self, mode):
         base, lid = self.shells()
         bk, lk = self.hinge(mode)
+        if self.sealed and mode == "inplace":
+            bcut, lcut, sk = self.strap_latch()
+            return (base + bk) - self.groove_cut - bcut, (lid - lcut) + lk + sk
         if self.sealed:
             bosses, slots, self.levers = self.sealed_latch()
             return (base + bk + bosses) - self.groove_cut, (lid + lk) - slots
@@ -419,10 +547,16 @@ def check(case, base, lid, mode, log):
     """Geometry checks: parts separate, lid swings 0..180 without hitting the
     base, books fit, levers clear of both halves when closed."""
     problems = []
+    straps = case.sealed and mode == "inplace"
+    if straps:
+        lid_open = lid + union(case.straps(90))       # straps folded out, as printed
+    else:
+        lid_open = lid
     if mode == "inplace":
-        parts = (base + case.open_lid(lid, 180)).decompose()
-        if len(parts) != 2:
-            problems.append(f"open print is {len(parts)} bodies, expected 2 (parts fused)")
+        parts = (base + case.open_lid(lid_open, 180)).decompose()
+        want = 2 + (len(case.latch_sites()) if straps else 0)
+        if len(parts) != want:
+            problems.append(f"open print is {len(parts)} bodies, expected {want} (parts fused)")
     if case.sealed:
         swing_base = base
     else:
@@ -435,14 +569,16 @@ def check(case, base, lid, mode, log):
         swing_base = swing_base + pin
     worst = 0.0
     for deg in range(0, 181, 5):
-        worst = max(worst, (swing_base ^ case.open_lid(lid, deg)).volume())
+        worst = max(worst, (swing_base ^ case.open_lid(lid_open, deg)).volume())
     if worst > 0.5:
         problems.append(f"lid hits base while swinging (overlap {worst:.2f} mm3)")
     bk = case.books()
     if (bk ^ base).volume() > 0.01 or (bk ^ lid).volume() > 0.01:
         problems.append("books intersect the case")
     msg = f"    check: lid swings 0-180 deg clear (worst overlap {worst:.3f} mm3), books fit"
-    if case.sealed:
+    if straps:
+        msg += "\n" + check_straps(case, base, lid, problems)
+    elif case.sealed:
         # levers are posed for the latched lid, which rides zc above the rim
         lid_up = lid.translate((0, 0, case.zc))
         ov = max(max((lv ^ lid_up).volume(), (lv ^ base).volume()) for lv in case.levers)
@@ -453,6 +589,58 @@ def check(case, base, lid, mode, log):
     return problems
 
 
+def check_straps(case, base, lid, problems):
+    """Latch straps: clear of the case when latched; clear of their own lid
+    through the whole swing; and the push-down needed while latching (how far
+    the lid must be pressed below its resting height on the uncompressed
+    gasket) rises to the squeeze, plus the click, and no more."""
+    a = case.a
+    zc, sq = case.zc, a.compress * a.cord_d
+    closed = case.straps(0)
+    lid_up = lid.translate((0, 0, zc))
+    ov = max(max((s.translate((0, 0, zc)) ^ base).volume(), (s.translate((0, 0, zc)) ^ lid_up).volume())
+             for s in closed)
+    if ov > 0.05:
+        problems.append(f"a latch strap hits the case when latched (overlap {ov:.2f} mm3)")
+    sw = 0.0
+    for deg in range(0, 91, 5):
+        sw = max(sw, max((s ^ lid).volume() for s in case.straps(deg)))
+    if sw > 0.05:
+        problems.append(f"a latch strap hits the lid while swinging (overlap {sw:.2f} mm3)")
+    # push-down profile at the first (front) strap, on a crop of the base
+    site = case.latch_sites()[0]
+    x, y, _ = site
+    crop = base ^ box(x - 2, y - 20, -case.Hh, x + 20, y + 20, case.Hh)
+    local = case.strap_local()
+    rest = zc + sq
+    push, free = [], None
+    for deg in range(0, 41):
+        sm = case.place(case.strap_pose(local, deg), site)
+        lo, hi = zc - 0.6, rest
+        if (sm.translate((0, 0, hi)) ^ crop).volume() < 0.005:
+            p = 0.0
+        else:
+            for _ in range(16):
+                mid = (lo + hi) / 2
+                if (sm.translate((0, 0, mid)) ^ crop).volume() < 0.005:
+                    lo = mid
+                else:
+                    hi = mid
+            p = rest - lo
+        push.append(p)
+        if p == 0.0 and free is None:
+            free = deg
+    peak = max(push)
+    if abs(push[0] - sq) > 0.08:
+        problems.append(f"latched strap squeezes the gasket {push[0]:.2f} mm, designed {sq:.2f} mm")
+    if peak > sq + a.detent + 0.15:
+        problems.append(f"latching needs the lid pressed {peak:.2f} mm, more than squeeze + click")
+    if free is None:
+        problems.append("latch strap never clears the base rim within 40 degrees")
+    return (f"           straps: clear latched ({ov:.3f} mm3) and swinging ({sw:.3f} mm3); hook clears the rim "
+            f"from {free} deg open; pressing needed {push[0]:.2f} mm latched, peak {peak:.2f} mm at the click")
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--width", type=float, required=True, help="book width (spine to fore-edge)")
@@ -461,7 +649,7 @@ def parse_args(argv=None):
     p.add_argument("--units", choices=["mm", "in"], default="mm", help="units of the three book sizes")
     p.add_argument("--counts", default="1,2,3,4,5", help="comma list of book counts")
     p.add_argument("--mode", choices=["inplace", "pinned", "both"], default="inplace")
-    p.add_argument("--sealed", action="store_true", help="gasket, tongue and four turn-lock levers (forces pinned hinge)")
+    p.add_argument("--sealed", action="store_true", help="gasket, tongue and four latches: levers on screws (pinned) or printed-in-place straps (inplace)")
     p.add_argument("--gasket", choices=["cord", "tpu"], default="cord", help="sealed: silicone cord (buy) or a printed TPU ring")
     p.add_argument("--name", default="book", help="file name prefix")
     p.add_argument("--out", default="stl", help="output folder")
@@ -510,9 +698,17 @@ def parse_args(argv=None):
     g.add_argument("--flange-h-lid", dest="flange_h_lid", type=float, default=5.5, help="lid flange height above the seam")
     g.add_argument("--lever-t", dest="lever_t", type=float, default=4.0, help="lever plate thickness")
     g.add_argument("--lever-len", dest="lever_len", type=float, default=20.0, help="lever handle length")
-    g.add_argument("--detent", type=float, default=0.3, help="height of the click ridge under the lever arm")
+    g.add_argument("--detent", type=float, default=0.3, help="height of the click ridge (under a lever arm, or on a strap's hook)")
     g.add_argument("--screw-pilot-r", dest="screw_pilot_r", type=float, default=1.3, help="M3 pilot hole radius in the boss")
     g.add_argument("--screw-clear-r", dest="screw_clear_r", type=float, default=1.7, help="M3 clearance hole radius in the lever")
+    g = p.add_argument_group("sealed, print-in-place latch straps (mm)")
+    g.add_argument("--strap-w", dest="strap_w", type=float, default=14.0, help="strap width")
+    g.add_argument("--strap-t", dest="strap_t", type=float, default=3.0, help="strap thickness")
+    g.add_argument("--strap-kr", dest="strap_kr", type=float, default=4.0, help="strap hinge knuckle radius")
+    g.add_argument("--strap-pin-d", dest="strap_pin_d", type=float, default=3.0, help="strap hinge pin diameter (printed with the lid)")
+    g.add_argument("--strap-lk", dest="strap_lk", type=float, default=4.5, help="length of each lid knuckle beside a strap")
+    g.add_argument("--strap-tab", dest="strap_tab", type=float, default=5.0, help="pull tab below the hook")
+    g.add_argument("--strap-ramp-deg", dest="strap_ramp_deg", type=float, default=30.0, help="slope of the ramp on the hook's tip")
     a = p.parse_args(argv)
     k = 25.4 if a.units == "in" else 1.0
     a.book_w, a.book_h, a.book_t = a.width * k, a.height * k, a.thickness * k
@@ -523,9 +719,6 @@ def main():
     a = parse_args()
     counts = [int(c) for c in a.counts.split(",") if c.strip()]
     modes = ["inplace", "pinned"] if a.mode == "both" else [a.mode]
-    if a.sealed and modes != ["pinned"]:
-        print("note: --sealed uses the pinned hinge (the print-in-place pin has too much play to hold a gasket)")
-        modes = ["pinned"]
     os.makedirs(a.out, exist_ok=True)
     log = print
     log(f"book {a.book_w:.2f} x {a.book_h:.2f} x {a.book_t:.2f} mm")
@@ -535,8 +728,8 @@ def main():
 
     failed = False
     for n in counts:
-        case = Case(a, n)
         for mode in modes:
+            case = Case(a, n, mode)
             base, lid = case.build(mode)
             tag = f"{a.name}-case-{n}book" + ("-sealed" if case.sealed else "")
             B = case.back
@@ -548,6 +741,8 @@ def main():
                     log(f"    PROBLEM: {pr}")
                 failed |= bool(probs)
             if mode == "inplace":
+                if case.sealed:
+                    lid = lid + union(case.straps(90))
                 part = to_bed(base + case.open_lid(lid, 180))
                 t = save(part, os.path.join(a.out, f"{tag}-inplace.stl"))
                 log(f"    -> {tag}-inplace.stl  bed footprint {t.extents[0]:.0f} x {t.extents[1]:.0f} mm, "
@@ -559,10 +754,11 @@ def main():
                     f"~{(tb.volume + tl.volume) / 1000 * 1.24:.0f} g PLA if solid")
                 tp = save(to_bed(case.pin_print()), os.path.join(a.out, f"{tag}-pin.stl"))
                 log(f"    -> {tag}-pin.stl (printed {a.pin_d:g} mm hinge rod + 2 clips, {tp.extents.round(0)})")
-            if case.sealed:
+            if case.sealed and mode == "pinned":
                 tv = save(to_bed(case.levers_print()), os.path.join(a.out, f"{tag}-levers.stl"))
                 log(f"    -> {tag}-levers.stl ({len(case.latch_sites())} levers, {tv.extents.round(0)}); "
                     f"{len(case.latch_sites())} x M3x10 pan-head screws")
+            if case.sealed:
                 if a.gasket == "tpu":
                     tg = save(case.gasket_tpu(), os.path.join(a.out, f"{tag}-gasket-tpu.stl"))
                     log(f"    -> {tag}-gasket-tpu.stl ({tg.extents.round(0)})")

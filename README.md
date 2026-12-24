@@ -6,7 +6,7 @@ for each count you ask for.
 
 - The books lie flat in a stack. The hinge runs along one long side. The
   default closure is a snap latch in the middle of the other long side;
-  `--sealed` swaps it for a gasket and four locking levers (see below).
+  `--sealed` swaps it for a gasket and four locking latches (see below).
 - The case splits at half its height, so base and lid are the same height.
   Each half prints on its back, outer face on the bed. **No supports are
   needed**: every overhang is 45 degrees or less.
@@ -17,7 +17,7 @@ for each count you ask for.
 
 | `--mode` | Files | How it works |
 |---|---|---|
-| `inplace` (default) | `…-inplace.stl` | One print: base and lid lie side by side, open flat, already hinged. A solid 5 mm pin, printed as part of the base, runs through every knuckle, so nothing needs assembling. The pin's underside comes to a 45-degree point and the lid holes have pointed roofs, so it prints without supports. Needs a bed about 2 × case width + 15 mm wide. |
+| `inplace` (default) | `…-inplace.stl` (sealed: `…-sealed-inplace.stl`) | One print: base and lid lie side by side, open flat, already hinged. A solid 5 mm pin, printed as part of the base, runs through every knuckle, so nothing needs assembling. The pin's underside comes to a 45-degree point and the lid holes have pointed roofs, so it prints without supports. Needs a bed about 2 × case width + 15 mm wide. |
 | `pinned` | `…-base.stl`, `…-lid.stl`, `…-pin.stl` | Base and lid each print on their back. The pin file is a printed 5 mm hinge rod, lying flat, with a head on one end, plus two snap clips (one spare). Push the rod through the knuckles from the head end, then press a clip sideways onto the groove at the far end. The head and the clip stop it sliding out either way; lever the clip off with a small screwdriver to take it apart. Use this when the open case doesn't fit the bed. |
 | `both` | all of the above | |
 
@@ -29,22 +29,39 @@ so its layers run along its length, which is its strong direction.
 A picture guide to the sealed case's parts and how they work together is in
 `explainer/`: `book-case-guide.jpg`, and an interactive 3D page
 (`index.html`, served with `scene.json`; rebuild that with
-`python explainer/export_scene.py`).
+`python explainer/export_scene.py`). Both show the pinned version with
+levers. `inplace-sealed-guide.jpg` shows the sealed print-in-place version:
+how it lies on the bed and how a latch strap swings shut and clicks (rebuild
+it with `python explainer/inplace_guide.py`).
 
 ## Sealed (splash-proof) cases: `--sealed`
 
 - **Gasket.** A groove runs right round the base rim and a tongue on the lid
   presses into it. The rim has a 4.4 mm flange so the groove fits, with a
   45-degree chamfer under it for printing.
-- **Four turn-lock levers.** Two on the front and one on each end. Each lever
-  turns on an M3 screw in a boss on the base. Turned flat along the wall, its
-  arm slides into a slot in the lid flange. A ramp under the arm pulls the lid
-  down and squeezes the gasket by 20%, then a ridge drops into a groove: the
-  click. Opening means turning the lever back over the ridge, so it can't
-  shake loose. The ramp is shallower than the friction angle, so it also
-  can't be pushed open by the gasket.
-- **Hinge.** Pinned only. The printed pin in the in-place hinge has too much
-  play to hold a gasket down along the back.
+- **Four latches**, two on the front and one on each end. Which kind depends
+  on `--mode`:
+  - `pinned`: **turn-lock levers.** Each lever turns on an M3 screw in a boss
+    on the base. Turned flat along the wall, its arm slides into a slot in
+    the lid flange. A ramp under the arm pulls the lid down and squeezes the
+    gasket by 20%, then a ridge drops into a groove: the click. Opening means
+    turning the lever back over the ridge, so it can't shake loose. The ramp
+    is shallower than the friction angle, so the gasket can't push it open.
+    The levers print separately (`…-sealed-levers.stl`).
+  - `inplace`: **latch straps, printed in place.** The whole case, latches
+    included, is one print with nothing to assemble and no screws. Each strap
+    hangs from a small hinge on the lid's top edge (a 3 mm pin printed with
+    the lid, inside an 8 mm knuckle). To close, swing the strap down: the
+    hook at its foot slides under the base rim, a ramp on the hook pulls the
+    lid down and squeezes the gasket by 20%, and a ridge on the hook clicks
+    into a groove under the rim. To open, pull the tab at the foot of the
+    strap outward. The lever-style turning latch can't print in place,
+    because its arm would float in mid-air above the base; a strap printed
+    folded out lies flat on the bed instead.
+- **Hinge.** Either style. The gasket pushes the lid up until the hinge holes
+  sit on the pin; the script works out how far that is from the holes' actual
+  pointed shapes (0.85 mm in-place, 0.71 mm pinned) and deepens the groove to
+  match, so the squeeze along the back is the same as at the latches.
 - **Gasket choice:** `--gasket cord` (default) or `--gasket tpu`, which also
   writes a hollow TPU ring for the groove. TPU 95A is much stiffer than soft
   silicone, so it is there to test.
@@ -54,7 +71,7 @@ A picture guide to the sealed case's parts and how they work together is in
 | Part | What | Notes |
 |---|---|---|
 | Gasket | Soft silicone cord, 50A, 0.103 in (2.62 mm). E.g. USA Sealing ZUSA-RC-575, 10 ft ([Amazon B07Y5N49TC](https://www.amazon.com/dp/B07Y5N49TC)), or the 25 ft ZUSA-RC-1536 ([B08ZLTG9F8](https://www.amazon.com/dp/B08ZLTG9F8)) | 700 mm per Thinspace case, so 10 ft makes 4 cases and the 25 ft roll makes 10. Soft (50A) needs about half the latch force of the usual 70A. |
-| Lever screws | 4 × M3×10 pan-head | Tighten until the lever turns with no up-and-down play. |
+| Lever screws (pinned only) | 4 × M3×10 pan-head | Tighten until the lever turns with no up-and-down play. The in-place version needs no screws. |
 
 Cut the cord 1 to 2 mm longer than printed, press it into the groove, and put
 the butt joint in the middle of the back. A dab of RTV silicone sealant holds
@@ -75,6 +92,10 @@ base with water and leave it overnight.
 python3 -m venv ~/.venvs/cad && ~/.venvs/cad/bin/pip install manifold3d trimesh numpy
 ~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
     --counts 1,2,3,4,5 --mode both --name thinspace --out thinspace
+# sealed: --mode inplace gives one print with printed latch straps,
+# --mode pinned gives base, lid, rod and levers, --mode both gives both
+~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
+    --counts 1,2,3,4,5 --mode both --sealed --name thinspace --out thinspace
 ```
 
 The run lists the inside and outside size of each case and the bed footprint.
@@ -109,7 +130,9 @@ divided by the number of books.
 | pinned: clip won't snap on, or falls off | lower or raise `--clip-snap` (0.25) |
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
-| sealed: lever too loose / too stiff to click | change `--detent` (0.3) |
+| sealed: lever or strap too loose / too stiff to click | change `--detent` (0.3) |
+| sealed in-place: strap hinge prints fused | raise `--pin-clear` (0.35); it sets both hinges |
+| sealed in-place: strap hook too stiff to swing under the rim | lower `--strap-ramp-deg` (30) or `--compress` |
 
 Run `--help` for every option.
 
@@ -119,7 +142,9 @@ Run `--help` for every option.
    40 × 60 × 20 mm "book", about 39 g. It tests the hinge and latch on your
    printer before you spend 230 to 440 g on a real case.
    `test-coupon-case-1book-sealed-*.stl` does the same for the sealed
-   design (gasket groove, levers, printed hinge rod and clip), about 59 g.
+   design (gasket groove, levers, printed hinge rod and clip), about 59 g,
+   and `test-coupon-case-1book-sealed-inplace.stl` for the all-in-one
+   sealed print (both hinges and all four straps), about 66 g.
 2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint.
    Drop a book into it to check width and height.
 
@@ -143,5 +168,19 @@ In-place cases fit a 300 mm+ bed (Neptune 3 Max). The pinned halves are about
 155 × 210 mm, so they fit a 220 mm bed (Ender 3).
 
 Sealed cases are 148.5 × 218.4 mm at the rim. With the knuckles and lever
-bosses, the base needs about 169 × 236 mm of bed, so the Neptune 3 Max.
-Each sealed case is 290 to 497 g of PLA if printed solid.
+bosses, the pinned base needs about 169 × 236 mm of bed, so the Neptune 3 Max.
+Each pinned sealed case is about 290 to 500 g of PLA if printed solid.
+
+The sealed in-place print lies open, with the straps folded out flat around
+the lid. A strap is as long as the case half is deep, so the deeper cases
+need more bed:
+
+| Books | Sealed in-place footprint × height | PLA if solid |
+|---|---|---|
+| 1 | 335 × 270 × 21 | ~302 g |
+| 2 | 347 × 295 × 33 | ~358 g |
+| 3 | 360 × 320 × 46 | ~412 g |
+| 4 | 373 × 346 × 58 | ~466 g |
+| 5 | 385 × 371 × 71 | ~520 g |
+
+All of them fit the Neptune 3 Max's 420 × 420 bed; none fit the Ender 3.
