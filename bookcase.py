@@ -654,6 +654,9 @@ def parse_args(argv=None):
     p.add_argument("--name", default="book", help="file name prefix")
     p.add_argument("--out", default="stl", help="output folder")
     p.add_argument("--no-check", action="store_true", help="skip the (slow) swing/fit checks")
+    p.add_argument("--light", action="store_true",
+                   help="thinner shell, same outside size and same hinges and latches: 1.2 mm panels, "
+                        "1.2 mm sealed walls (1.6 unsealed); files get '-light' in their names")
     p.add_argument("--material", choices=["petg", "pla"], default="petg",
                    help="sets the weight estimate and the default printed-hinge gap (PETG sticks to itself more)")
     g = p.add_argument_group("fit (mm)")
@@ -663,8 +666,8 @@ def parse_args(argv=None):
     g = p.add_argument_group("shell (mm)")
     g.add_argument("--wall", type=float, default=None,
                    help="side wall thickness (default 1.6 sealed, where the rim flange stiffens the opening; "
-                        "2.4 unsealed, where the lap lip is half the wall)")
-    g.add_argument("--floor", type=float, default=1.6, help="base floor and lid top thickness (default 1.6)")
+                        "2.4 unsealed, where the lap lip is half the wall; --light: 1.2 / 1.6)")
+    g.add_argument("--floor", type=float, default=None, help="base floor and lid top thickness (default 1.6, --light 1.2)")
     g.add_argument("--corner-r", dest="corner_r", type=float, default=3.0)
     g.add_argument("--lip-h", dest="lip_h", type=float, default=2.0, help="unsealed: height of the lap lip at the seam")
     g.add_argument("--lip-clear", dest="lip_clear", type=float, default=0.25)
@@ -698,7 +701,8 @@ def parse_args(argv=None):
     g.add_argument("--groove-w-factor", dest="groove_w_factor", type=float, default=1.3, help="groove width / cord diameter")
     g.add_argument("--tongue-h", dest="tongue_h", type=float, default=1.5)
     g.add_argument("--tongue-clear", dest="tongue_clear", type=float, default=0.4, help="gap each side of the tongue in the groove")
-    g.add_argument("--flange", type=float, default=4.4, help="rim flange width beyond the wall")
+    g.add_argument("--flange", type=float, default=None,
+                   help="rim flange width beyond the wall (default: whatever makes the rim 6.0 mm with the wall, at least 4.4)")
     g.add_argument("--flange-h", dest="flange_h", type=float, default=4.8, help="base flange height below the seam")
     g.add_argument("--flange-h-lid", dest="flange_h_lid", type=float, default=5.5, help="lid flange height above the seam")
     g.add_argument("--lever-t", dest="lever_t", type=float, default=4.0, help="lever plate thickness")
@@ -718,7 +722,11 @@ def parse_args(argv=None):
     k = 25.4 if a.units == "in" else 1.0
     a.book_w, a.book_h, a.book_t = a.width * k, a.height * k, a.thickness * k
     if a.wall is None:
-        a.wall = 1.6 if a.sealed else 2.4
+        a.wall = (1.2 if a.sealed else 1.6) if a.light else (1.6 if a.sealed else 2.4)
+    if a.floor is None:
+        a.floor = 1.2 if a.light else 1.6
+    if a.flange is None:
+        a.flange = max(4.4, 6.0 - a.wall)            # same rim, and outside size, whatever the wall
     if a.pin_clear is None:
         a.pin_clear = 0.45 if a.material == "petg" else 0.35
     a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
@@ -733,15 +741,16 @@ def main():
     log = print
     log(f"book {a.book_w:.2f} x {a.book_h:.2f} x {a.book_t:.2f} mm")
 
-    gauge = save(fit_gauge(a), os.path.join(a.out, f"{a.name}-fit-gauge.stl"))
-    log(f"  fit gauge -> {a.name}-fit-gauge.stl ({gauge.extents.round(1)})")
+    gname = f"{a.name}-fit-gauge{'-light' if a.light else ''}.stl"
+    gauge = save(fit_gauge(a), os.path.join(a.out, gname))
+    log(f"  fit gauge -> {gname} ({gauge.extents.round(1)})")
 
     failed = False
     for n in counts:
         for mode in modes:
             case = Case(a, n, mode)
             base, lid = case.build(mode)
-            tag = f"{a.name}-case-{n}book" + ("-sealed" if case.sealed else "")
+            tag = f"{a.name}-case-{n}book" + ("-sealed" if case.sealed else "") + ("-light" if a.light else "")
             B = case.back
             log(f"  {n} book(s), {mode}{' sealed' if case.sealed else ''}: inside {case.Wi:.1f} x {case.Li:.1f} x {case.Di:.1f} mm, "
                 f"closed outside {case.Wi + 2 * B:.1f} x {case.Li + 2 * B:.1f} x {2 * case.Hh:.1f} mm (rim)")

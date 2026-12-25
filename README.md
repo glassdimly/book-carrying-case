@@ -97,6 +97,9 @@ python3 -m venv ~/.venvs/cad && ~/.venvs/cad/bin/pip install manifold3d trimesh 
 # --mode pinned gives base, lid, rod and levers, --mode both gives both
 ~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
     --counts 1,2,3,4,5 --mode both --sealed --name thinspace --out thinspace
+# the same, lighter (thinner walls and panels, same size, hinges and latches)
+~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
+    --counts 1,2,3,4,5 --mode both --sealed --light --name thinspace --out thinspace
 ```
 
 The run lists the inside and outside size of each case and the bed footprint.
@@ -135,7 +138,7 @@ divided by the number of books.
 | sealed in-place: strap hinge prints fused | raise `--pin-clear` (0.45 PETG, 0.35 PLA); it sets both hinges |
 | hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |
 | case too floppy when empty | raise `--floor` (1.6) to 2.0 |
-| want it lighter still | `--floor 1.2` (the panels then flex more than twice as much as at 1.6) |
+| want it lighter still | `--light` (1.2 mm walls and panels; the panels flex more than twice as much as at 1.6) |
 | sealed in-place: strap hook too stiff to swing under the rim | lower `--strap-ramp-deg` (30) or `--compress` |
 
 Run `--help` for every option.
@@ -148,7 +151,8 @@ Run `--help` for every option.
    `test-coupon-case-1book-sealed-*.stl` does the same for the sealed
    design (gasket groove, levers, printed hinge rod and clip), about 52 g,
    and `test-coupon-case-1book-sealed-inplace.stl` for the all-in-one
-   sealed print (both hinges and all four straps), about 59 g.
+   sealed print (both hinges and all four straps), about 59 g
+   (`test-coupon-case-1book-sealed-light-inplace.stl` for the light one).
 2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint.
    Drop a book into it to check width and height.
 
@@ -172,6 +176,30 @@ as before. A panel's stiffness goes with the cube of its thickness, so the
 an empty case; with books inside, the books hold them. Thinning the walls
 and panels this way took the sealed in-place cases from about 309 to 258 g
 (1 book) and 533 to 411 g (5 books) in PETG.
+
+`--light` goes further with the same outside size, hinges and latches:
+1.2 mm walls (3 lines of a 0.4 mm nozzle) and 1.2 mm panels, with the rim
+flange widened to 4.8 mm so the rim stays 6 mm and the gasket groove keeps
+1.3 mm walls each side. The panels are about 40% as stiff as the 1.6 mm ones,
+and 3-line walls leave less margin for a leak, so test the sealed light case
+under a tap before trusting it. Files get `-light` in their names, so both
+versions sit side by side.
+
+"If solid" overstates a real print, because the slicer fills the rim and the
+wedges under the hinge knuckles with sparse infill. Sliced in Cura 5.13
+(0.2 mm layers, 4 walls, 15% grid infill, PETG 1.27 g/cm³), the Thinspace
+sealed in-place cases weigh:
+
+| Books | Standard | `--light` |
+|---|---|---|
+| 1 | 217 g | 185 g |
+| 2 | 255 g | 215 g |
+| 3 | 292 g | 243 g |
+| 4 | 329 g | 271 g |
+| 5 | 366 g | 299 g |
+
+In the light case about half the plastic is the two panels, which print
+solid at any setting. The hinge knuckles, straps and rim are what remain.
 
 ## Thinspace set (`thinspace/`)
 
