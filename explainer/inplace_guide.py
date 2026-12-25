@@ -107,7 +107,7 @@ ax.text(0.02, 0.0, "Each strap hangs from a small hinge on the lid's top edge. I
         transform=ax.transAxes, fontsize=10.5, va="top")
 
 # --- 3. strap sequence (sections through the middle of a front strap)
-steps = [("A. As printed", 90, 0.0, "Folded out flat. The pin is part of\nthe lid; the strap's knuckle was\nprinted round it with a 0.35 mm gap."),
+steps = [("A. As printed", 90, 0.0, "Folded out flat. The pin is part of\nthe lid; the strap's knuckle was\nprinted round it with a " + f"{a.pin_clear:.2f} mm gap ({a.material.upper()})."),
          ("B. Swing it down", 25, zc + sq, "Lid rests on the gasket, not yet\nsqueezed. The strap turns freely\non its pin."),
          ("C. Push the foot in", 9, zc + sq - 0.25, "The ramp on the hook's tip slides\nunder the base rim and pulls the lid\ndown, squeezing the gasket."),
          ("D. Click: latched", 0, zc, "A ridge on the hook drops into a\ngroove under the rim. To open, pull\nthe tab at the foot outward.")]
@@ -162,7 +162,7 @@ ax.text(0, 0.78,
         "• Both hinges use a pin printed inside its knuckle with a gap round it. The pin's underside comes to a 45° point, so it bridges between\n"
         "   the knuckles either side, and the hole has a pointed roof, so nothing droops into the gap (the usual print-in-place trick).\n"
         "• The flat ledge under the base rim at each strap, and the notch in the lid rim where the strap hinge turns, print as short bridges.\n"
-        "• Main hinge: 5 mm pin in 11 mm knuckles. Strap hinges: 3 mm pin in 8 mm knuckles. If either prints fused, raise --pin-clear (0.35 mm).",
+        f"• Main hinge: 5 mm pin in 11 mm knuckles. Strap hinges: 3 mm pin in 8 mm knuckles. If either prints fused, raise --pin-clear ({a.pin_clear:.2f} mm).",
         fontsize=10.5, va="top")
 
 for axr, head in [(row3, "3. One strap, cut through the middle (base blue, lid orange, strap green)"),

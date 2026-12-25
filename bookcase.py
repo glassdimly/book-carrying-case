@@ -654,13 +654,17 @@ def parse_args(argv=None):
     p.add_argument("--name", default="book", help="file name prefix")
     p.add_argument("--out", default="stl", help="output folder")
     p.add_argument("--no-check", action="store_true", help="skip the (slow) swing/fit checks")
+    p.add_argument("--material", choices=["petg", "pla"], default="petg",
+                   help="sets the weight estimate and the default printed-hinge gap (PETG sticks to itself more)")
     g = p.add_argument_group("fit (mm)")
     g.add_argument("--clear-xy", dest="clear_xy", type=float, default=0.8, help="gap each side of the books, width and height (default 0.8)")
     g.add_argument("--per-book", dest="per_book", type=float, default=0.6, help="extra stack height per book for covers and bulge (default 0.6)")
     g.add_argument("--clear-z", dest="clear_z", type=float, default=1.0, help="extra stack height per case (default 1.0)")
     g = p.add_argument_group("shell (mm)")
-    g.add_argument("--wall", type=float, default=2.4)
-    g.add_argument("--floor", type=float, default=2.0, help="base floor and lid top thickness")
+    g.add_argument("--wall", type=float, default=None,
+                   help="side wall thickness (default 1.6 sealed, where the rim flange stiffens the opening; "
+                        "2.4 unsealed, where the lap lip is half the wall)")
+    g.add_argument("--floor", type=float, default=1.6, help="base floor and lid top thickness (default 1.6)")
     g.add_argument("--corner-r", dest="corner_r", type=float, default=3.0)
     g.add_argument("--lip-h", dest="lip_h", type=float, default=2.0, help="unsealed: height of the lap lip at the seam")
     g.add_argument("--lip-clear", dest="lip_clear", type=float, default=0.25)
@@ -670,7 +674,8 @@ def parse_args(argv=None):
     g.add_argument("--hinge-inset", dest="hinge_inset", type=float, default=3.0)
     g.add_argument("--pin-d", dest="pin_d", type=float, default=5.0, help="hinge pin diameter (printed in both modes)")
     g.add_argument("--pin-tip", dest="pin_tip", type=float, default=0.25, help="inplace: how far the printed pin's point reaches past its circle")
-    g.add_argument("--pin-clear", dest="pin_clear", type=float, default=0.35, help="inplace: gap round the printed pin: raise if the hinge fuses")
+    g.add_argument("--pin-clear", dest="pin_clear", type=float, default=None,
+                   help="inplace: gap round a printed pin (default 0.45 PETG, 0.35 PLA): raise if a hinge fuses")
     g.add_argument("--roof", type=float, default=0.6, help="how far a hole's pointed roof reaches past its circle")
     g.add_argument("--pin-r-base", dest="pin_r_base", type=float, default=2.65, help="pinned: hole radius in base knuckles (snug on the rod)")
     g.add_argument("--pin-r-lid", dest="pin_r_lid", type=float, default=2.85, help="pinned: hole radius in lid knuckles (turns freely)")
@@ -712,6 +717,11 @@ def parse_args(argv=None):
     a = p.parse_args(argv)
     k = 25.4 if a.units == "in" else 1.0
     a.book_w, a.book_h, a.book_t = a.width * k, a.height * k, a.thickness * k
+    if a.wall is None:
+        a.wall = 1.6 if a.sealed else 2.4
+    if a.pin_clear is None:
+        a.pin_clear = 0.45 if a.material == "petg" else 0.35
+    a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
     return a
 
 
@@ -746,12 +756,12 @@ def main():
                 part = to_bed(base + case.open_lid(lid, 180))
                 t = save(part, os.path.join(a.out, f"{tag}-inplace.stl"))
                 log(f"    -> {tag}-inplace.stl  bed footprint {t.extents[0]:.0f} x {t.extents[1]:.0f} mm, "
-                    f"height {t.extents[2]:.0f} mm, ~{t.volume / 1000 * 1.24:.0f} g PLA if solid")
+                    f"height {t.extents[2]:.0f} mm, ~{t.volume / 1000 * a.density:.0f} g {a.material.upper()} if solid")
             else:
                 tb = save(to_bed(base), os.path.join(a.out, f"{tag}-base.stl"))
                 tl = save(to_bed(lid.rotate((0, 180, 0))), os.path.join(a.out, f"{tag}-lid.stl"))
                 log(f"    -> {tag}-base.stl {tb.extents.round(0)}  {tag}-lid.stl {tl.extents.round(0)}  "
-                    f"~{(tb.volume + tl.volume) / 1000 * 1.24:.0f} g PLA if solid")
+                    f"~{(tb.volume + tl.volume) / 1000 * a.density:.0f} g {a.material.upper()} if solid")
                 tp = save(to_bed(case.pin_print()), os.path.join(a.out, f"{tag}-pin.stl"))
                 log(f"    -> {tag}-pin.stl (printed {a.pin_d:g} mm hinge rod + 2 clips, {tp.extents.round(0)})")
             if case.sealed and mode == "pinned":

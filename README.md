@@ -60,8 +60,9 @@ it with `python explainer/inplace_guide.py`).
     folded out lies flat on the bed instead.
 - **Hinge.** Either style. The gasket pushes the lid up until the hinge holes
   sit on the pin; the script works out how far that is from the holes' actual
-  pointed shapes (0.85 mm in-place, 0.71 mm pinned) and deepens the groove to
-  match, so the squeeze along the back is the same as at the latches.
+  pointed shapes (0.99 mm in-place with the PETG gap, 0.85 mm with the PLA
+  gap, 0.71 mm pinned) and deepens the groove to match, so the squeeze along
+  the back is the same as at the latches.
 - **Gasket choice:** `--gasket cord` (default) or `--gasket tpu`, which also
   writes a hollow TPU ring for the groove. TPU 95A is much stiffer than soft
   silicone, so it is there to test.
@@ -123,15 +124,18 @@ divided by the number of books.
 
 | Problem | Fix |
 |---|---|
-| in-place hinge prints fused | raise `--pin-clear` (0.35) and/or `--knuckle-gap` (0.5) |
-| latch too stiff, or the tab cracks | lower `--engage` (1.0) or `--tab-t` (1.8), or print in PETG |
+| in-place hinge prints fused | raise `--pin-clear` (0.45 PETG, 0.35 PLA) and/or `--knuckle-gap` (0.5) |
+| latch too stiff, or the tab cracks | lower `--engage` (1.0) or `--tab-t` (1.8), or print in PETG if you used PLA |
 | latch too loose | raise `--engage` |
 | pinned: rod won't go in | raise `--pin-r-base` (2.65) / `--pin-r-lid` (2.85), or run a 5.5 mm drill through the knuckles |
 | pinned: clip won't snap on, or falls off | lower or raise `--clip-snap` (0.25) |
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
 | sealed: lever or strap too loose / too stiff to click | change `--detent` (0.3) |
-| sealed in-place: strap hinge prints fused | raise `--pin-clear` (0.35); it sets both hinges |
+| sealed in-place: strap hinge prints fused | raise `--pin-clear` (0.45 PETG, 0.35 PLA); it sets both hinges |
+| hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |
+| case too floppy when empty | raise `--floor` (1.6) to 2.0 |
+| want it lighter still | `--floor 1.2` (the panels then flex more than twice as much as at 1.6) |
 | sealed in-place: strap hook too stiff to swing under the rim | lower `--strap-ramp-deg` (30) or `--compress` |
 
 Run `--help` for every option.
@@ -139,17 +143,35 @@ Run `--help` for every option.
 ## Print first
 
 1. `test-coupon/test-coupon-case-1book-inplace.stl`: a tiny case for a
-   40 × 60 × 20 mm "book", about 39 g. It tests the hinge and latch on your
-   printer before you spend 230 to 440 g on a real case.
+   40 × 60 × 20 mm "book", about 38 g. It tests the hinge and latch on your
+   printer before you spend 200 to 420 g on a real case.
    `test-coupon-case-1book-sealed-*.stl` does the same for the sealed
-   design (gasket groove, levers, printed hinge rod and clip), about 59 g,
+   design (gasket groove, levers, printed hinge rod and clip), about 52 g,
    and `test-coupon-case-1book-sealed-inplace.stl` for the all-in-one
-   sealed print (both hinges and all four straps), about 66 g.
+   sealed print (both hinges and all four straps), about 59 g.
 2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint.
    Drop a book into it to check width and height.
 
-Suggested slicer settings: 0.2 mm layers, 3 to 4 walls (the 2.4 mm walls then
-print solid), 15% infill. PLA works. PETG is kinder to the latch tab.
+Suggested slicer settings: 0.2 mm layers, 4 walls, 15% infill. The walls
+(1.6 mm sealed, 2.4 mm unsealed) and the 1.6 mm top and bottom then print
+solid. Weights here are for PETG, the default `--material`; `--material pla`
+uses PLA's density and a 0.35 mm hinge gap instead of 0.45. PETG is tougher
+and kinder to the latches, and takes more heat (it softens near 80 °C, PLA
+near 60 °C), though a dashboard in summer sun can still be too hot for it.
+It is stringier and sticks to itself more, hence the wider hinge gap, so
+print the test coupon first and print slowly over the hinges.
+
+### Weight
+
+Most of a case's weight is the two big flat panels, then the walls and the
+sealed rim. The sealed defaults are 1.6 mm walls (the rim flange, 6 mm wide
+with the wall, stiffens the opening and carries the latches) and 1.6 mm
+panels. The hinge knuckles, pins, latch straps and flange are the same size
+as before. A panel's stiffness goes with the cube of its thickness, so the
+1.6 mm panels are about half as stiff as 2.0 mm ones. They flex if you press
+an empty case; with books inside, the books hold them. Thinning the walls
+and panels this way took the sealed in-place cases from about 309 to 258 g
+(1 book) and 533 to 411 g (5 books) in PETG.
 
 ## Thinspace set (`thinspace/`)
 
@@ -158,29 +180,29 @@ listing and the cover file's spine width).
 
 | Books | Inside (mm) | Closed outside (mm) | In-place footprint × height |
 |---|---|---|---|
-| 1 | 134.9 × 204.8 × 26.2 | 139.8 × 209.6 × 30.2 | 297 × 210 × 25 |
-| 2 | 134.9 × 204.8 × 51.5 | 139.8 × 209.6 × 55.5 | 297 × 210 × 37 |
-| 3 | 134.9 × 204.8 × 76.7 | 139.8 × 209.6 × 80.7 | 297 × 210 × 50 |
-| 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 106.0 | 297 × 210 × 63 |
-| 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 131.2 | 297 × 210 × 75 |
+| 1 | 134.9 × 204.8 × 26.2 | 139.8 × 209.6 × 29.4 | 297 × 210 × 24 |
+| 2 | 134.9 × 204.8 × 51.5 | 139.8 × 209.6 × 54.7 | 297 × 210 × 37 |
+| 3 | 134.9 × 204.8 × 76.7 | 139.8 × 209.6 × 79.9 | 297 × 210 × 50 |
+| 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 105.2 | 297 × 210 × 62 |
+| 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 130.4 | 297 × 210 × 75 |
 
 In-place cases fit a 300 mm+ bed (Neptune 3 Max). The pinned halves are about
 155 × 210 mm, so they fit a 220 mm bed (Ender 3).
 
-Sealed cases are 148.5 × 218.4 mm at the rim. With the knuckles and lever
-bosses, the pinned base needs about 169 × 236 mm of bed, so the Neptune 3 Max.
-Each pinned sealed case is about 290 to 500 g of PLA if printed solid.
+Sealed cases are 146.9 × 216.8 mm at the rim. With the knuckles and lever
+bosses, the pinned base needs about 167 × 234 mm of bed, so the Neptune 3 Max.
+Each pinned sealed case is about 250 to 390 g of PETG if printed solid.
 
 The sealed in-place print lies open, with the straps folded out flat around
 the lid. A strap is as long as the case half is deep, so the deeper cases
 need more bed:
 
-| Books | Sealed in-place footprint × height | PLA if solid |
+| Books | Sealed in-place footprint × height | PETG if solid |
 |---|---|---|
-| 1 | 335 × 270 × 21 | ~302 g |
-| 2 | 347 × 295 × 33 | ~358 g |
-| 3 | 360 × 320 × 46 | ~412 g |
-| 4 | 373 × 346 × 58 | ~466 g |
-| 5 | 385 × 371 × 71 | ~520 g |
+| 1 | 331 × 268 × 20 | ~258 g |
+| 2 | 344 × 293 × 33 | ~298 g |
+| 3 | 357 × 318 × 45 | ~336 g |
+| 4 | 369 × 344 × 58 | ~373 g |
+| 5 | 382 × 369 × 71 | ~411 g |
 
 All of them fit the Neptune 3 Max's 420 × 420 bed; none fit the Ender 3.
