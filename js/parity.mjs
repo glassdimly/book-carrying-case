@@ -51,6 +51,12 @@ SETS.push({id: 'short-sealed-3straps', args: ['--width', '60', '--height', '100'
 // twist-on straps: Thinspace 1 and 5 books (low knuckles on a deep lid),
 // and a small odd book with light walls and strap loops
 SETS.push({id: 'thinspace-sealed-twist', args: [...THIN, '--counts', '1,5', '--mode', 'both', '--sealed', '--twist']});
+// a 220 bed: three straps on the front and a narrowed rim (built in for 1
+// book; twist-on for 1 and 5, with the TPU gasket at that rim)
+SETS.push({id: 'thinspace-sealed-light-ender', args: [...THIN, '--counts', '1', '--mode', 'pinned', '--sealed', '--light',
+  '--bed', '220x220']});
+SETS.push({id: 'thinspace-sealed-twist-light-ender', args: [...THIN, '--counts', '1,5', '--mode', 'pinned', '--sealed', '--twist',
+  '--light', '--gasket', 'tpu', '--bed', '220x220']});
 SETS.push({id: 'odd-sealed-twist-light-carry', args: ['--width', '90', '--height', '140', '--thickness', '18', '--counts', '2',
   '--mode', 'both', '--sealed', '--twist', '--light', '--carry', '--name', 'odd-t']});
 // strap loops: Thinspace plain and sealed, both modes

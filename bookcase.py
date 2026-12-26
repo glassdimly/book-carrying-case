@@ -118,10 +118,10 @@ def union(parts):
 
 # ---------------------------------------------------------------- design
 class Case:
-    def __init__(self, a, n, mode="pinned", straps=4):
+    def __init__(self, a, n, mode="pinned", straps=4, rim=None):
         self.a, self.n, self.mode = a, n, mode
         self.twist = a.sealed and a.twist                # twist-on straps, printed on their own
-        self.n_straps = (4 if self.twist else straps) if a.sealed else 0   # sealed: latch straps, 4 or 3
+        self.n_straps = straps if a.sealed else 0      # sealed: latch straps, 4 or 3
         w, f = a.wall, a.floor
         # interior: x across the book's width, y along its height, z = stack
         self.Wi = a.book_w + 2 * a.clear_xy
@@ -130,7 +130,9 @@ class Case:
         # outer half height (base and lid are the same height)
         self.Hh = max(self.Di / 2 + f, 13.0)
         self.sealed = a.sealed
-        self.Fw = a.flange if a.sealed else 0.0          # rim flange, sealed only
+        # rim flange, sealed only; rim: the whole rim (wall + flange), narrowed
+        # by make_case when that is what gets the case onto --bed
+        self.Fw = ((rim - w) if rim is not None else a.flange) if a.sealed else 0.0
         self.back = w + self.Fw                          # interior face to outer face at the rim
         self.ax = -self.back - (a.knuckle_r + a.knuckle_gap)   # hinge axis x (z = 0)
         self.ri = max(a.corner_r - w, 0.5)               # inside corner radius
@@ -395,7 +397,8 @@ class Case:
         self.r_half = a.strap_detent + 0.2                # ridge half-width at its root
         self.u_rc = self.u_f0 + 0.4 + self.r_half         # ridge centre
         self.c_half = self.r_half + 0.3                   # the catch's V-notch: half-width at its mouth
-        if self.u_rc + self.c_half + 0.3 > Fw:
+        self.hook_room = self.u_rc + self.c_half + 0.3     # flange the hook needs under it
+        if self.hook_room > Fw:
             raise SystemExit("latch strap: hook doesn't fit under the flange; raise --flange or --strap-ramp-deg")
         self.z_hb = self.z_top - self.s_ramp - 2.0        # hook's underside at the tip; it slopes down
         self.z_root = self.z_top - 4.0                    # to here at the strap, so the root is thick
@@ -774,6 +777,8 @@ def check(case, base, lid, mode, log):
     base, books fit, latch straps clear and latching as designed."""
     problems = []
     straps = case.sealed
+    if case.sealed and (case.back - case.Gw) / 2 < GROOVE_SIDE_MIN - 1e-6:
+        problems.append(f"only {(case.back - case.Gw) / 2:.2f} mm of plastic each side of the gasket groove (want {GROOVE_SIDE_MIN})")
     lid_open = case.lid_print(lid)                    # straps folded out, as printed
     if straps and mode == "pinned" and not case.twist:
         k = len(lid_open.decompose())
@@ -913,7 +918,8 @@ def parse_args(argv=None):
                         "so the lid stays the size of the base (no screws)")
     p.add_argument("--straps", choices=["auto", "4", "3"], default="auto",
                    help="sealed: 4 latch straps (front and ends), 3 (front only: the lid prints shorter, "
-                        "the ends seal less surely), or auto: 4, or 3 if only that fits --bed")
+                        "the ends seal less surely), or auto: 4, or 3 if only that fits --bed; either way the rim "
+                        "narrows a little if that is what fits --bed")
     p.add_argument("--gasket", choices=["cord", "tpu"], default="cord", help="sealed: silicone cord (buy) or a printed TPU ring")
     p.add_argument("--name", default="book", help="file name prefix")
     p.add_argument("--out", default="stl", help="output folder")
@@ -984,7 +990,8 @@ def parse_args(argv=None):
     g.add_argument("--tongue-h", dest="tongue_h", type=float, default=1.5)
     g.add_argument("--tongue-clear", dest="tongue_clear", type=float, default=0.4, help="gap each side of the tongue in the groove")
     g.add_argument("--flange", type=float, default=None,
-                   help="rim flange width beyond the wall (default: whatever makes the rim 6.0 mm with the wall, at least 4.4)")
+                   help="rim flange width beyond the wall (default: whatever makes the rim 6.0 mm with the wall, at least 4.4, "
+                        "narrowed to fit --bed when needed; given, it is never narrowed)")
     g.add_argument("--flange-h", dest="flange_h", type=float, default=4.8, help="base flange height below the seam")
     g.add_argument("--flange-h-lid", dest="flange_h_lid", type=float, default=5.5, help="lid flange height above the seam")
     g = p.add_argument_group("sealed, latch straps (mm)")
@@ -1021,6 +1028,7 @@ def parse_args(argv=None):
         a.wall = (1.2 if a.sealed else 1.6) if a.light else (1.6 if a.sealed else 2.4)
     if a.floor is None:
         a.floor = 1.2 if a.light else 1.6
+    a.flange_auto = a.flange is None                 # make_case may narrow it to fit --bed
     if a.flange is None:
         a.flange = max(4.4, 6.0 - a.wall)            # same rim, and outside size, whatever the wall
     if a.pin_clear is None:
@@ -1030,7 +1038,7 @@ def parse_args(argv=None):
     a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
     if a.twist and a.twist_flat + a.twist_clear >= a.twist_bar_d / 2 - 0.15:
         p.error("--twist-flat plus --twist-clear must leave the bar at least 0.15 mm wider than the slot each side")
-    if a.sealed and a.straps == "3" and not a.twist and not strap3_fits(a):
+    if a.sealed and a.straps == "3" and not strap3_fits(a):
         span = 2 * (a.strap_w / 2 + a.strap_gap + a.strap_lk + 1.0) + 1.0
         p.error(f"--straps 3: the book is too short for three latch straps on the front; it needs a height "
                 f"of at least {math.ceil(2 * (strap3_end(a) + span) - 2 * a.clear_xy)} mm (or use --straps 4)")
@@ -1053,17 +1061,73 @@ def strap3_fits(a):
     return Li / 2 - strap3_end(a) >= span
 
 
+GROOVE_SIDE_MIN = 1.0   # plastic each side of the gasket groove, at the narrowest rim
+
+
+def rim_min(case):
+    """The narrowest rim (wall + flange) a sealed case can have: the strap
+    hook still fits under the flange and the gasket groove keeps
+    GROOVE_SIDE_MIN of plastic each side. Rounded up to 0.1 mm."""
+    need = max(case.Gw + 2 * GROOVE_SIDE_MIN, case.a.wall + case.hook_room)
+    return math.ceil(need * 10 - 1e-6) / 10
+
+
+def sized_parts(case, base, lid, mode):
+    """The parts whose size grows with the rim: the one-piece print, or the
+    base and the lid as printed."""
+    return [print_part(case, base, lid, mode)] + ([base] if mode == "pinned" else [])
+
+
+def case_fits(case, base, lid, mode, bed):
+    """The case's rim-sized parts all fit the bed (the pin and the twist-on
+    straps are far smaller)."""
+    return all(fits_bed(m, *bed) for m in sized_parts(case, base, lid, mode))
+
+
+def rim_cut_needed(case, base, lid, mode, bed):
+    """How much narrower the rim must be, at least, for the parts to fit the
+    bed: each part shrinks by 2 mm per mm of rim both ways, or more."""
+    bw, bd = bed[0] - 2 * BED_MARGIN, bed[1] - 2 * BED_MARGIN
+    need = 0.0
+    for m in sized_parts(case, base, lid, mode):
+        bb = m.bounding_box()
+        sx, sy = bb[3] - bb[0], bb[4] - bb[1]
+        need = max(need, min(max(0.0, (sx - bw) / 2, (sy - bd) / 2), max(0.0, (sy - bw) / 2, (sx - bd) / 2)))
+    return need
+
+
 def make_case(a, n, mode):
-    """Build one case: (case, base, lid). Sealed with --straps auto: four
-    latch straps, or three on the front if only the three-strap print fits
-    --bed (the sizes come from this book and count, never a table)."""
+    """Build one case: (case, base, lid). Sealed with --straps auto and a
+    --bed, the first that fits of: four latch straps; four with a narrower
+    rim; three on the front (if the book is tall enough); three with a
+    narrower rim. The rim narrows only as far as the bed needs, down to
+    rim_min() and only when --flange is left to its default. Every size comes
+    from this book and count, never a table."""
     case = Case(a, n, mode, straps=3 if a.straps == "3" else 4)
     base, lid = case.build(mode)
-    if case.sealed and not case.twist and a.straps == "auto" and a.bed and strap3_fits(a) and not fits_bed(print_part(case, base, lid, mode), *a.bed):
-        c3 = Case(a, n, mode, straps=3)
-        b3, l3 = c3.build(mode)
-        if fits_bed(print_part(c3, b3, l3, mode), *a.bed):
-            return c3, b3, l3
+    if not (case.sealed and a.bed) or case_fits(case, base, lid, mode, a.bed):
+        return case, base, lid
+    counts = [case.n_straps] + ([3] if a.straps == "auto" and strap3_fits(a) else [])
+    for k in counts:
+        if k == case.n_straps:
+            c, b, l = case, base, lid
+        else:
+            c = Case(a, n, mode, straps=k)
+            b, l = c.build(mode)
+            if case_fits(c, b, l, mode, a.bed):
+                return c, b, l
+        if not a.flange_auto:
+            continue
+        # start at the narrowing that would just do, then 0.1 mm at a time
+        need = rim_cut_needed(c, b, l, mode, a.bed)
+        lo = rim_min(c)
+        r = round(c.back - max(0.1, math.ceil(need * 10 - 1e-6) / 10), 1)
+        while r >= lo - 1e-9:
+            cn = Case(a, n, mode, straps=k, rim=r)
+            bn, ln = cn.build(mode)
+            if case_fits(cn, bn, ln, mode, a.bed):
+                return cn, bn, ln
+            r = round(r - 0.1, 1)
     return case, base, lid
 
 
@@ -1119,7 +1183,8 @@ def generate(a, out_for, log=print):
     for n in counts:
         for mode in modes:
             case, base, lid = make_case(a, n, mode)
-            tag = f"{a.name}-{n}book-{var}" + ("-3straps" if case.n_straps == 3 else "")
+            narrow = case.sealed and case.back < a.wall + a.flange - 1e-9
+            tag = f"{a.name}-{n}book-{var}" + ("-3straps" if case.n_straps == 3 else "") + (f"-rim{case.back:g}" if narrow else "")
             B = case.back
             log(f"  {n} book(s), {var}, {'one piece, print in place' if mode == 'inplace' else 'two piece'}: "
                 f"inside {case.Wi:.1f} x {case.Li:.1f} x {case.Di:.1f} mm, "
@@ -1139,7 +1204,7 @@ def generate(a, out_for, log=print):
             if case.twist:
                 out.append(put(case.straps_print(), mode, f"{tag}-{mode}-straps.stl", n, "straps"))
             if case.sealed and a.gasket == "tpu":
-                out.append(put(case.gasket_tpu(), mode, f"{a.name}-{var}-gasket-tpu.stl", None, "gasket-tpu",
+                out.append(put(case.gasket_tpu(), mode, f"{a.name}-{var}" + (f"-rim{case.back:g}" if narrow else "") + "-gasket-tpu.stl", None, "gasket-tpu",
                                already_on_bed=True))
             for r in filter(None, out):
                 log(f"    -> {r['name']}  {r['size'][0]:.0f} x {r['size'][1]:.0f} x {r['size'][2]:.0f} mm, "
@@ -1149,6 +1214,9 @@ def generate(a, out_for, log=print):
                     log(f"    NOTE: {r['name']} does not fit your {a.bed[0]:g} x {a.bed[1]:g} bed{hint}")
             if case.n_straps == 3:
                 log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone")
+            if narrow:
+                log(f"       rim narrowed to {case.back:g} mm (from {a.wall + a.flange:g}) so it fits your bed: "
+                    f"{(case.back - case.Gw) / 2:.2f} mm beside the gasket groove")
             if case.sealed and a.gasket == "cord" and n == counts[0] and mode == modes[0]:
                 log(f"       gasket: {a.cord_d:g} mm silicone cord, {case.cord_length():.0f} mm "
                     f"({case.cord_length() / 304.8:.2f} ft) per case")

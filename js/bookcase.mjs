@@ -122,6 +122,7 @@ export function defaults(partial = {}) {
   }
   if (a.wall === null) a.wall = a.light ? (a.sealed ? 1.2 : 1.6) : (a.sealed ? 1.6 : 2.4);
   if (a.floor === null) a.floor = a.light ? 1.2 : 1.6;
+  a.flange_auto = a.flange === null;              // makeCase may narrow it to fit a.bed
   if (a.flange === null) a.flange = Math.max(4.4, 6.0 - a.wall);   // same rim, and outside size, whatever the wall
   if (a.pin_clear === null) a.pin_clear = a.material === 'petg' ? 0.45 : 0.35;
   if (a.strap_pin_clear === null) a.strap_pin_clear = Math.round((a.pin_clear + 0.05) * 1000) / 1000;
@@ -210,7 +211,7 @@ export function validate(a) {
   if (a.twist && a.twist_flat + a.twist_clear >= a.twist_bar_d / 2 - 0.15) {
     errs.push('twist_flat plus twist_clear must leave the bar at least 0.15 mm wider than the slot each side');
   }
-  if (a.sealed && a.straps === '3' && !a.twist && !strap3Fits(a)) {
+  if (a.sealed && a.straps === '3' && !strap3Fits(a)) {
     errs.push(`three latch straps need a book at least ${Math.ceil(2 * (strap3End(a) + strap3Span(a)) - 2 * a.clear_xy)} mm tall (or use 4 straps)`);
   }
   // strap loops sit at the ends of the hinge side; the hinge starts after them
@@ -530,7 +531,7 @@ function tempVol(m) {
 
 // ---------------------------------------------------------------- design
 class Case {
-  constructor(a, n, mode = 'pinned', straps = 4) {
+  constructor(a, n, mode = 'pinned', straps = 4, rim = null) {
     this.a = a; this.n = n; this.mode = mode;
     const w = a.wall, f = a.floor;
     // interior: x across the book's width, y along its height, z = stack
@@ -541,8 +542,10 @@ class Case {
     this.Hh = Math.max(this.Di / 2 + f, 13.0);
     this.sealed = a.sealed;
     this.twist = a.sealed && a.twist;               // twist-on straps, printed on their own
-    this.n_straps = a.sealed ? (this.twist ? 4 : straps) : 0;   // sealed: latch straps, 4 or 3
-    this.Fw = a.sealed ? a.flange : 0.0;           // rim flange, sealed only
+    this.n_straps = a.sealed ? straps : 0;         // sealed: latch straps, 4 or 3
+    // rim flange, sealed only; rim: the whole rim (wall + flange), narrowed
+    // by makeCase when that is what gets the case onto a.bed
+    this.Fw = a.sealed ? (rim !== null ? rim - w : a.flange) : 0.0;
     this.back = w + this.Fw;                       // interior face to outer face at the rim
     this.ax = -this.back - (a.knuckle_r + a.knuckle_gap);   // hinge axis x (z = 0)
     this.ri = Math.max(a.corner_r - w, 0.5);       // inside corner radius
@@ -814,7 +817,8 @@ class Case {
     this.r_half = a.strap_detent + 0.2;              // ridge half-width at its root
     this.u_rc = this.u_f0 + 0.4 + this.r_half;        // ridge centre
     this.c_half = this.r_half + 0.3;                  // the catch's V-notch: half-width at its mouth
-    if (this.u_rc + this.c_half + 0.3 > Fw) {
+    this.hook_room = this.u_rc + this.c_half + 0.3;   // flange the hook needs under it
+    if (this.hook_room > Fw) {
       throw new Error("latch strap: hook doesn't fit under the flange; raise --flange or --strap-ramp-deg");
     }
     this.z_hb = this.z_top - this.s_ramp - 2.0;       // hook's underside at the tip; it slopes down
@@ -1172,25 +1176,82 @@ function strap3Fits(a) {
   return (a.book_h + 2 * a.clear_xy) / 2 - strap3End(a) >= strap3Span(a);
 }
 
-/** Build one case: [case, base, lid]. Sealed with straps 'auto': four latch
- *  straps, or three on the front if only the three-strap print fits a.bed
- *  (the sizes come from this book and count, never a table). */
-function makeCase(a, n, mode) {
-  const c = new Case(a, n, mode, a.straps === '3' ? 3 : 4);
-  const [base, lid] = c.build(mode);
-  if (c.sealed && !c.twist && a.straps === 'auto' && a.bed && strap3Fits(a)) {
-    const pp = printPart(c, base, lid, mode), ok = fitsBed(pp, a.bed[0], a.bed[1]);
-    free(pp);
-    if (!ok) {
-      const c3 = new Case(a, n, mode, 3);
-      const [b3, l3] = c3.build(mode);
-      const p3 = printPart(c3, b3, l3, mode), ok3 = fitsBed(p3, a.bed[0], a.bed[1]);
-      free(p3);
-      if (ok3) { free(base, lid); return [c3, b3, l3]; }
-      free(b3, l3);
+const GROOVE_SIDE_MIN = 1.0;   // plastic each side of the gasket groove, at the narrowest rim
+
+/** The narrowest rim (wall + flange) a sealed case can have: the strap hook
+ *  still fits under the flange and the gasket groove keeps GROOVE_SIDE_MIN
+ *  of plastic each side. Rounded up to 0.1 mm. */
+function rimMin(c) {
+  const need = Math.max(c.Gw + 2 * GROOVE_SIDE_MIN, c.a.wall + c.hook_room);
+  return Math.ceil(need * 10 - 1e-6) / 10;
+}
+
+/** Calls f with the parts whose size grows with the rim (the one-piece
+ *  print, or the base and the lid as printed), then frees what it made. */
+function withSizedParts(c, base, lid, mode, f) {
+  const pp = printPart(c, base, lid, mode);
+  try { return f(mode === 'pinned' ? [pp, base] : [pp]); } finally { free(pp); }
+}
+
+/** The case's rim-sized parts all fit the bed (the pin and the twist-on
+ *  straps are far smaller). */
+function caseFits(c, base, lid, mode, bed) {
+  return withSizedParts(c, base, lid, mode, (ms) => ms.every(m => fitsBed(m, bed[0], bed[1])));
+}
+
+/** How much narrower the rim must be, at least, for the parts to fit the bed:
+ *  each part shrinks by 2 mm per mm of rim both ways, or more. */
+function rimCutNeeded(c, base, lid, mode, bed) {
+  const bw = bed[0] - 2 * BED_MARGIN, bd = bed[1] - 2 * BED_MARGIN;
+  return withSizedParts(c, base, lid, mode, (ms) => {
+    let need = 0.0;
+    for (const m of ms) {
+      const b = m.boundingBox();
+      const sx = b.max[0] - b.min[0], sy = b.max[1] - b.min[1];
+      need = Math.max(need, Math.min(Math.max(0.0, (sx - bw) / 2, (sy - bd) / 2), Math.max(0.0, (sy - bw) / 2, (sx - bd) / 2)));
     }
+    return need;
+  });
+}
+
+/** Build one case: [case, base, lid]. Sealed with straps 'auto' and a bed,
+ *  the first that fits of: four latch straps; four with a narrower rim; three
+ *  on the front (if the book is tall enough); three with a narrower rim. The
+ *  rim narrows only as far as the bed needs, down to rimMin() and only when
+ *  flange is left to its default. Every size comes from this book and count,
+ *  never a table. */
+function makeCase(a, n, mode) {
+  const c0 = new Case(a, n, mode, a.straps === '3' ? 3 : 4);
+  const [base0, lid0] = c0.build(mode);
+  if (!(c0.sealed && a.bed) || caseFits(c0, base0, lid0, mode, a.bed)) return [c0, base0, lid0];
+  const counts = [c0.n_straps].concat(a.straps === 'auto' && strap3Fits(a) ? [3] : []);
+  for (const k of counts) {
+    let c = c0, b = base0, l = lid0;
+    if (k !== c0.n_straps) {
+      c = new Case(a, n, mode, k);
+      [b, l] = c.build(mode);
+      if (caseFits(c, b, l, mode, a.bed)) { free(base0, lid0); return [c, b, l]; }
+    }
+    if (a.flange_auto) {
+      // start at the narrowing that would just do, then 0.1 mm at a time
+      const need = rimCutNeeded(c, b, l, mode, a.bed);
+      const lo = rimMin(c);
+      let r = pyRound(c.back - Math.max(0.1, Math.ceil(need * 10 - 1e-6) / 10), 1);
+      while (r >= lo - 1e-9) {
+        const cn = new Case(a, n, mode, k, r);
+        const [bn, ln] = cn.build(mode);
+        if (caseFits(cn, bn, ln, mode, a.bed)) {
+          if (b !== base0) free(b, l);
+          free(base0, lid0);
+          return [cn, bn, ln];
+        }
+        free(bn, ln);
+        r = pyRound(r - 0.1, 1);
+      }
+    }
+    if (b !== base0) free(b, l);
   }
-  return [c, base, lid];
+  return [c0, base0, lid0];
 }
 
 function toBed(m) {
@@ -1277,6 +1338,9 @@ function bedText(bed) {
 function check(c, base, lid, mode, log) {
   const problems = [];
   const straps = c.sealed;
+  if (c.sealed && (c.back - c.Gw) / 2 < GROOVE_SIDE_MIN - 1e-6) {
+    problems.push(`only ${fmtF((c.back - c.Gw) / 2, 2)} mm of plastic each side of the gasket groove (want ${fmtG(GROOVE_SIDE_MIN)})`);
+  }
   // Python temporaries are freed where CPython would drop them (see scope())
   const lidOpen = straps && !c.twist ? c.lidPrint(lid) : lid;  // straps folded out, as printed
   if (straps && mode === 'pinned' && !c.twist) {
@@ -1508,7 +1572,9 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
         scope(() => {                       // root scope: frees everything the case made
           progress('build', n, mode);
           const [c, base, lid] = makeCase(a, n, mode);
-          const tag = `${a.name}-${n}book-${v}` + (c.n_straps === 3 ? '-3straps' : '');
+          const narrow = c.sealed && c.back < a.wall + a.flange - 1e-9;
+          const rimTag = narrow ? `-rim${fmtG(c.back)}` : '';
+          const tag = `${a.name}-${n}book-${v}` + (c.n_straps === 3 ? '-3straps' : '') + rimTag;
           const B = c.back;
           log(`  ${n} book(s), ${v}, ${mode === 'inplace' ? 'one piece, print in place' : 'two piece'}: `
               + `inside ${fmtF(c.Wi, 1)} x ${fmtF(c.Li, 1)} x ${fmtF(c.Di, 1)} mm, `
@@ -1540,8 +1606,8 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
             out.push(put(sp, mode, `${tag}-${mode}-straps.stl`, n, 'straps'));
             free(sp);
           }
-          if (c.sealed && a.gasket === 'tpu' && !written.has(`${a.name}-${v}-gasket-tpu.stl`)) {
-            out.push(put(c.gasketTpu(), mode, `${a.name}-${v}-gasket-tpu.stl`, null, 'gasket-tpu', true));
+          if (c.sealed && a.gasket === 'tpu' && !written.has(`${a.name}-${v}${rimTag}-gasket-tpu.stl`)) {
+            out.push(put(c.gasketTpu(), mode, `${a.name}-${v}${rimTag}-gasket-tpu.stl`, null, 'gasket-tpu', true));
           }
           for (const r of out.filter(Boolean)) {
             log(`    -> ${r.name}  ${fmtF(r.size[0], 0)} x ${fmtF(r.size[1], 0)} x ${fmtF(r.size[2], 0)} mm, `
@@ -1552,6 +1618,10 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
             }
           }
           if (c.n_straps === 3) log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone");
+          if (narrow) {
+            log(`       rim narrowed to ${fmtG(c.back)} mm (from ${fmtG(a.wall + a.flange)}) so it fits your bed: `
+                + `${fmtF((c.back - c.Gw) / 2, 2)} mm beside the gasket groove`);
+          }
           if (c.sealed && a.gasket === 'cord' && n === counts[0] && mode === modes[0]) {
             log(`       gasket: ${fmtG(a.cord_d)} mm silicone cord, ${fmtF(c.cordLength(), 0)} mm `
                 + `(${fmtF(c.cordLength() / 304.8, 2)} ft) per case`);
@@ -1602,11 +1672,15 @@ function printedParts(c, base, lid, mode) {
 
 /**
  * Which kinds of case fit: plain and sealed, two pieces and printed in place,
- * built for the largest count in params.counts with regular walls (light
- * walls are never bigger). Returns {plain: {pinned, inplace}, sealed: {...},
- * twist: {...}} (twist: sealed with twist-on straps),
- * each {fits: ?boolean (null without params.bed), bed: smallest listed bed
- * for its biggest part or null, size: [w, d] of its biggest part (mm)}.
+ * built for the largest count in params.counts with light walls (never
+ * bigger than regular ones, and a sealed case's rim can narrow further with
+ * them). Returns {plain: {pinned, inplace}, sealed: {...}, twist: {...}}
+ * (twist: sealed with twist-on straps), each {fits: ?boolean (null without
+ * params.bed), bed: smallest listed bed for its biggest part or null, size:
+ * [w, d] of its biggest part (mm), straps: 4, 3 or 0, rim: mm (sealed; under
+ * 6 when narrowed to fit the bed), regular: whether it fits with regular
+ * walls too (null without params.bed; false when only light walls let a
+ * sealed rim narrow that far)}.
  */
 export function plan(wasm, params, {onProgress = null} = {}) {
   return withKernel(wasm, params, () => {
@@ -1617,8 +1691,18 @@ export function plan(wasm, params, {onProgress = null} = {}) {
       for (const mode of ['pinned', 'inplace']) {
         if (onProgress) onProgress({done, total: 6});
         scope(() => {
-          const a = defaults({...params, sealed, twist, light: false, counts: [n]});
+          // params come resolved for one kind of case: the settings that
+          // follow from kind and walls are worked out again for each
+          const redo = {wall: null, floor: null, flange: null, strap_pin_clear: null, counts: [n], sealed, twist};
+          const a = defaults({...params, ...redo, light: true});
           const [c, base, lid] = makeCase(a, n, mode);
+          // light walls fit: do regular ones? (the walls step greys them out if not)
+          let regular = a.bed ? false : null;
+          if (a.bed && caseFits(c, base, lid, mode, a.bed)) {
+            const ar = defaults({...params, ...redo, light: false});
+            const [cr, br, lr] = makeCase(ar, n, mode);
+            regular = caseFits(cr, br, lr, mode, ar.bed);
+          }
           let fits = a.bed ? true : null, worst = null, size = [0, 0];
           for (const {m} of printedParts(c, base, lid, mode)) {
             const b = m.boundingBox();
@@ -1632,7 +1716,7 @@ export function plan(wasm, params, {onProgress = null} = {}) {
           const bed = worst.bed;
           out[key][mode] = {
             fits, bed: bed && {w: bed[0], d: bed[1], printer: bed[2]}, size: size.map(v => pyRound(v, 0)),
-            straps: c.n_straps,
+            straps: c.n_straps, rim: c.sealed ? pyRound(c.back, 1) : 0, regular,
           };
         }, true);
         done++;

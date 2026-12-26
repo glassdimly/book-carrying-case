@@ -28,7 +28,8 @@ thinspace/
 ```
 
 Files are named `<name>-<N>book-<style>-<part>.stl` (part: `inplace`, `base`
-or `lid`; a sealed case with three latch straps adds `-3straps` before it).
+or `lid`; a sealed case with three latch straps adds `-3straps` before it,
+and one with a narrowed rim `-rim5.6` or the like).
 Parts that are the same for every count drop the count:
 `<name>-<style>-hinge-pin.stl`, `-gasket-tpu.stl`. Generated
 files (STLs, `START-HERE.md`, `manifest.json`) are not in git: rebuild them.
@@ -99,10 +100,17 @@ it with `python explainer/inplace_guide.py`).
     so it is as long as the base (for Thinspace, 182 × 217 mm instead of
     182 × 265). But the middle of each end is held down only by the lid's
     stiffness, so water-test it. Needs a book at least 86 mm tall.
-  - `--straps auto` (default): four, or three if only the three-strap print
-    fits `--bed`. Worked out from each case's real size, never a table.
-  - `--twist`: **twist-on straps** instead, four of them, in a file of their
-    own (`…-straps.stl`). Built-in straps hang from the lid's top edge, so
+  - `--straps auto` (default): with `--bed`, the first of these that fits:
+    four straps; four with a narrower rim; three; three with a narrower
+    rim. Worked out from each case's real size, never a table.
+  - **Narrower rim**: the rim (wall plus flange) is 6 mm. When a sealed case
+    misses `--bed` by a little, it narrows in 0.1 mm steps, only as far as
+    the bed needs, down to the narrowest that still leaves 1 mm of plastic
+    each side of the gasket groove and room for the strap hook under the
+    flange (5.5 mm with light walls; regular walls' 1.6 mm wall leaves the
+    hook room only down to 5.8). Not when `--flange` is given.
+  - `--twist`: **twist-on straps** instead, in a file of their own
+    (`…-straps.stl`), four or three like the built-in ones. Built-in straps hang from the lid's top edge, so
     they are as long as the case half is deep, and folded out to print they
     make a deep lid huge (five Thinspace books: 233 × 366 mm). A twist-on
     strap hangs from a bar on the lid just above the rim, so it is about
@@ -380,8 +388,10 @@ about 155 × 216 mm with the end tabs and fit a 220 × 220 bed (Ender 3).
 
 Sealed cases are 146.9 × 216.8 mm at the rim, and the two-piece base is
 158 × 217 mm with the knuckles. That is 0.8 mm too long for a 220 × 220 bed
-with the 2 mm margin kept for the skirt, so Thinspace sealed doesn't fit the
-Ender 3. The two-piece lid prints with its straps folded out:
+with the 2 mm margin kept for the skirt, so with `--bed 220x220` the rim
+narrows to 5.6 mm (light walls): the base is 158 × 216 and fits the Ender 3,
+with three straps on the front (built in, one book; twist-on, one to five).
+The two-piece lid prints with its straps folded out:
 
 | Books | Lid, 4 straps | Lid, 3 straps |
 |---|---|---|
