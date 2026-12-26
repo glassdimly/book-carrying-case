@@ -152,7 +152,8 @@ Run `--help` for every option.
    design (gasket groove, levers, printed hinge rod and clip), about 52 g,
    and `test-coupon-case-1book-sealed-inplace.stl` for the all-in-one
    sealed print (both hinges and all four straps), about 59 g
-   (`test-coupon-case-1book-sealed-light-inplace.stl` for the light one).
+   (`test-coupon-case-1book-sealed-light-inplace.stl` for the light one;
+   `test-coupon-case-1book-light-inplace.stl` is the plain light one, 26 g).
 2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint.
    Drop a book into it to check width and height.
 
@@ -200,6 +201,14 @@ sealed in-place cases weigh:
 
 In the light case about half the plastic is the two panels, which print
 solid at any setting. The hinge knuckles, straps and rim are what remain.
+
+For the plain (unsealed) case, `--light` gives 1.6 mm walls and 1.2 mm
+panels. The lap lip and the notch it fits into share the wall, so a thinner
+wall would leave the lid only 0.55 mm thick beside the notch. A 0.4 mm band
+round the outside of the lid at the seam (45° chamfer, no supports) keeps it
+at 0.95 mm, as with 2.4 mm walls, and the snap tab sits 0.4 mm further out
+to clear it. Sliced the same way: 1 book 191 g standard, 144 g light; 5 books
+403 g standard, 284 g light (`thinspace-case-Nbook-light-inplace.stl`).
 
 ## Thinspace set (`thinspace/`)
 

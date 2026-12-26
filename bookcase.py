@@ -124,6 +124,10 @@ class Case:
         self.ax = -self.back - (a.knuckle_r + a.knuckle_gap)   # hinge axis x (z = 0)
         self.ri = max(a.corner_r - w, 0.5)               # inside corner radius
         self.neck_r = a.pin_d / 2 - 0.8                  # printed rod: groove for the clip
+        # unsealed: the lid wall beside the lip's notch keeps at least 0.95 mm
+        # (what a 2.4 mm wall leaves); thinner walls get a band outside the lid
+        # at the seam to make it up
+        self.band = 0.0 if a.sealed else max(0.0, round(0.95 - (w / 2 - a.lip_clear), 3))
         if a.sealed:
             d = a.cord_d
             self.zc = self.hinge_rise()                  # lid rides this high when latched
@@ -157,6 +161,12 @@ class Case:
         base = base + lip
         lid = slab(self.off(w), 0, Hh) - slab(inner, -1, Hh - a.floor)
         notch = slab(self.off(w / 2 + c) - inner, -1, a.lip_h + c) - box(-w - 1, -w - 1, -2, 0, Li + w + 1, a.lip_h + 2)
+        if self.band > 0:
+            bt, zb = self.band, a.lip_h + c
+            band = slab(self.off(w + bt), 0, zb) + Manifold.batch_hull(
+                [slab(self.off(w + bt), zb - 0.01, zb), slab(self.off(w), zb + bt, zb + bt + 0.01)])
+            band = (band - slab(self.off(w - 0.01), -1, Hh)) ^ box(0, -w - bt - 1, 0, self.Wi + w + bt + 1, Li + w + bt + 1, Hh)
+            lid = lid + band
         return base, lid - notch
 
     def sealed_shells(self):
@@ -241,7 +251,7 @@ class Case:
         a = self.a
         Wi, Li, Hh, w = self.Wi, self.Li, self.Hh, a.wall
         face = Wi + w
-        tg, tt, tw, ww = a.tab_gap, a.tab_t, a.tab_w, a.tab_window_w
+        tg, tt, tw, ww = a.tab_gap + self.band, a.tab_t, a.tab_w, a.tab_window_w   # tab clears the seam band
         c0, wh, bh = 2.0, 3.6, 4.0                      # solid, window, bar heights
         z_bot = -(c0 + wh + bh)
         z_top = min(Hh, a.tab_flex + c0 + wh)           # tab root (top of the tab)
