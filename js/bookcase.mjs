@@ -1611,7 +1611,7 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
           }
           for (const r of out.filter(Boolean)) {
             log(`    -> ${r.name}  ${fmtF(r.size[0], 0)} x ${fmtF(r.size[1], 0)} x ${fmtF(r.size[2], 0)} mm, `
-                + `~${r.grams_solid} g ${r.material} if solid; ${bedText(r._bed)}`);
+                + `~${r.grams_solid} g ${r.material}; ${bedText(r._bed)}`);
             if (r.fits_your_bed === false) {
               const hint = mode === 'inplace' ? ' (use --mode pinned: base and lid print separately)' : '';
               log(`    NOTE: ${r.name} does not fit your ${fmtG(a.bed[0])} x ${fmtG(a.bed[1])} bed${hint}`);

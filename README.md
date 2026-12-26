@@ -315,10 +315,10 @@ Run `--help` for every option.
    (with the roundest inside corner of any style, so a book that drops in
    fits them all). Drop a book into it to check width and height.
 
-Suggested slicer settings: 0.2 mm layers, 4 walls, 15% infill. The walls
-(1.6 mm sealed, 2.4 mm unsealed) and the 1.6 mm top and bottom then print
-solid. Weights here are for PETG, the default `--material`; `--material pla`
-uses PLA's density and a 0.35 mm hinge gap instead of 0.45. PETG is tougher
+Slicer settings: 0.2 mm layers, 100% infill, no supports. Print every part
+solid: the hinge knuckles, latches, straps and rim take the load, and sparse
+infill under them is a weak point. Weights here are for PETG, the default
+`--material`; `--material pla` uses PLA's density and a 0.35 mm hinge gap instead of 0.45. PETG is tougher
 and kinder to the latches, and takes more heat (it softens near 80 °C, PLA
 near 60 °C), though a dashboard in summer sun can still be too hot for it.
 It is stringier and sticks to itself more, hence the wider hinge gap, so
@@ -344,30 +344,15 @@ and 3-line walls leave less margin for a leak, so test the sealed light case
 under a tap before trusting it. Files get `-light` in their names, so both
 versions sit side by side.
 
-"If solid" overstates a real print, because the slicer fills the rim and the
-wedges under the hinge knuckles with sparse infill. Sliced in Cura 5.13
-(0.2 mm layers, 4 walls, 15% grid infill, PETG 1.27 g/cm³), the Thinspace
-sealed in-place cases weigh:
-
-| Books | Standard | `--light` |
-|---|---|---|
-| 1 | 217 g | 185 g |
-| 2 | 255 g | 215 g |
-| 3 | 292 g | 243 g |
-| 4 | 329 g | 271 g |
-| 5 | 366 g | 299 g |
-
-In the light case about half the plastic is the two panels, which print
-solid at any setting. The hinge knuckles, straps and rim are what remain.
+The weights given are for the parts printed solid, at 100% infill, which is
+how they should be printed.
 
 For the plain (unsealed) case, `--light` gives 1.6 mm walls and 1.2 mm
 panels. The lap lip and the notch it fits into share the wall, so a thinner
 wall would leave the lid only 0.55 mm thick beside the notch. A 0.4 mm band
 round the outside of the lid at the seam (45° chamfer, no supports) keeps it
 at 0.95 mm, as with 2.4 mm walls, and the snap tabs sit 0.4 mm further out
-to clear it. Sliced the same way: 1 book 191 g standard, 144 g light; 5 books
-403 g standard, 284 g light (`thinspace-Nbook-plain-light-inplace.stl`),
-measured before the end tabs were added; they add about 2.5 g.
+to clear it.
 
 ## Thinspace set (`thinspace/`)
 
@@ -407,7 +392,7 @@ The sealed in-place print lies open, with the straps folded out flat around
 the lid. A strap is as long as the case half is deep, so the deeper cases
 need more bed:
 
-| Books | Sealed in-place footprint × height | PETG if solid |
+| Books | Sealed in-place footprint × height | PETG, solid |
 |---|---|---|
 | 1 | 331 × 268 × 20 | ~258 g |
 | 2 | 344 × 293 × 33 | ~298 g |

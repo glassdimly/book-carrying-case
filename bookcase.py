@@ -1208,7 +1208,7 @@ def generate(a, out_for, log=print):
                                already_on_bed=True))
             for r in filter(None, out):
                 log(f"    -> {r['name']}  {r['size'][0]:.0f} x {r['size'][1]:.0f} x {r['size'][2]:.0f} mm, "
-                    f"~{r['grams_solid']} g {r['material']} if solid; {bed_text(r['bed'])}")
+                    f"~{r['grams_solid']} g {r['material']}; {bed_text(r['bed'])}")
                 if r["fits_your_bed"] is False:
                     hint = " (use --mode pinned: base and lid print separately)" if mode == "inplace" else ""
                     log(f"    NOTE: {r['name']} does not fit your {a.bed[0]:g} x {a.bed[1]:g} bed{hint}")

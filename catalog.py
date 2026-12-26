@@ -95,9 +95,8 @@ def start_here(name, book, records, coupon):
     if not coupon:
         L += [f"Print `{name}-fit-gauge.stl` first (a few grams): if a book drops into it, the book",
               "fits every case here. Then print the matching test piece from `../test-pieces/`.", ""]
-    L += ["Suggested slicer settings: PETG, 0.2 mm layers, 4 walls, 15% infill, no supports",
-          "(every overhang is 45 degrees or less). Weights below are for solid plastic, an upper",
-          "bound: sliced this way a case weighs about 10 to 15% less.", ""]
+    L += ["Slicer settings: PETG, 0.2 mm layers, 100% infill, no supports (every overhang is",
+          "45 degrees or less). Print every part solid. Weights below are for the solid parts.", ""]
     for mode, (folder, wtitle) in WAYS.items():
         L += [f"## {wtitle} (`{folder}/`)", ""]
         for style, _, desc in STYLES:
@@ -106,7 +105,7 @@ def start_here(name, book, records, coupon):
             if not rs:
                 continue
             L += [f"### `{folder}/{style}/`: {desc}", "",
-                  "| File | What | Size (mm) | Smallest bed | Weight if solid |",
+                  "| File | What | Size (mm) | Smallest bed | Weight |",
                   "|---|---|---|---|---|"]
             for r in rs:
                 what = PART_NOTES[r["part"]]
