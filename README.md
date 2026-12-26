@@ -34,6 +34,7 @@ Each set is laid out like this:
 thinspace/
   START-HERE.md            which file to print
   thinspace-fit-gauge.stl  print first: a book that drops in fits every case
+  thinspace-fit-bands.stl  print first: two rings the book slides through
   two-piece-standard-bed/  base and lid print separately, joined by a printed pin
     plain/  plain-light/  sealed/  sealed-light/
   print-in-place-big-bed/  one print, already hinged (needs about 300 x 300 mm or more)
@@ -324,9 +325,12 @@ Run `--help` for every option.
    laid out like the full set. They test the hinge and latch on your printer
    before you spend 150 to 400 g on a real case. Plain in-place is about
    38 g (26 g light), sealed in-place about 59 g, sealed two-piece about 52 g.
-2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint
+2. `<name>-fit-gauge.stl`: a 1.2 mm frame with the case's inside footprint
    (with the roundest inside corner of any style, so a book that drops in
    fits them all). Drop a book into it to check width and height.
+   `<name>-fit-bands.stl`: two 1.2 mm rings with a one-book case's inside
+   section, across its width and along its height. Slide the book through
+   each: they check its thickness as well.
 
 Slicer settings: 0.2 mm layers, 100% infill, no supports. Print every part
 solid: the hinge knuckles, latches, straps and rim take the load, and sparse

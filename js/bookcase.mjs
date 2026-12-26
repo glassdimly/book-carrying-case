@@ -1133,13 +1133,28 @@ for (const name of Object.getOwnPropertyNames(Case.prototype)) {
   Case.prototype[name] = scoped(Case.prototype[name]);
 }
 
-/** Thin frame with the case's inside footprint: slide a book in to check fit. */
+const GAUGE_T = 1.2;    // fit test pieces: 6 layers at 0.2 mm
+const BAND_WALL = 2.0;  // the fit bands' wall
+
+/** Thin frame with the case's inside footprint: drop a book in to check its
+ *  width and height. */
 const fitGauge = scoped(function fitGauge(a) {
   const Wi = a.book_w + 2 * a.clear_xy, Li = a.book_h + 2 * a.clear_xy;
   const outer = rrect(-3, -3, Wi + 3, Li + 3, 3);
   // the roundest inside corner of any case style (the thinnest wall, 1.2 mm)
   const inner = rrect(0, 0, Wi, Li, Math.max(a.corner_r - 1.2, 0.5));
-  return slab(outer.subtract(inner), 0, 3);
+  return slab(outer.subtract(inner), 0, GAUGE_T);
+});
+
+/** Two rings a book slides through, side by side: one the inside of a
+ *  one-book case across its width (width x depth), one along its height
+ *  (height x depth). Together they check the thickness too. */
+const fitBands = scoped(function fitBands(a) {
+  const Wi = a.book_w + 2 * a.clear_xy, Li = a.book_h + 2 * a.clear_xy;
+  const Di = a.book_t + a.per_book + a.clear_z;
+  const w = BAND_WALL;
+  const ring = (x, y0) => rrect(-w, y0 - w, x + w, y0 + Di + w, 0.5 + w).subtract(rrect(0, y0, x, y0 + Di, 0.5));
+  return slab(ring(Li, 0).add(ring(Wi, Di + 2 * w + 4)), 0, GAUGE_T);
 });
 
 // ---------------------------------------------------------------- output
@@ -1565,6 +1580,9 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
     const gname = `${a.name}-fit-gauge.stl`;
     const g = scope(() => put(fitGauge(a), 'shared', gname, null, 'fit-gauge'));
     if (g) log(`  fit gauge -> ${gname} (${fmtF(g.size[0], 0)} x ${fmtF(g.size[1], 0)} mm)`);
+    const bname = `${a.name}-fit-bands.stl`;
+    const fb = scope(() => put(fitBands(a), 'shared', bname, null, 'fit-bands'));
+    if (fb) log(`  fit bands -> ${bname} (${fmtF(fb.size[0], 0)} x ${fmtF(fb.size[1], 0)} mm)`);
     done++;
 
     for (const n of counts) {

@@ -707,14 +707,33 @@ class Case:
                    -self.Di / 2 + a.clear_z / 2 + self.n * (a.book_t + a.per_book) - 0.001)
 
 
+GAUGE_T = 1.2    # fit test pieces: 6 layers at 0.2 mm
+BAND_WALL = 2.0  # the fit bands' wall
+
+
 def fit_gauge(a):
-    """Thin frame with the case's inside footprint: slide a book in to check fit."""
+    """Thin frame with the case's inside footprint: drop a book in to check
+    its width and height."""
     Wi, Li = a.book_w + 2 * a.clear_xy, a.book_h + 2 * a.clear_xy
     outer = rrect(-3, -3, Wi + 3, Li + 3, 3)
     # the roundest inside corner of any case style (the thinnest wall, 1.2 mm):
     # a book that fits this gauge fits every style
     inner = rrect(0, 0, Wi, Li, max(a.corner_r - 1.2, 0.5))
-    return slab(outer - inner, 0, 3)
+    return slab(outer - inner, 0, GAUGE_T)
+
+
+def fit_bands(a):
+    """Two rings a book slides through, side by side: one the inside of a
+    one-book case across its width (width x depth), one along its height
+    (height x depth). Together they check the thickness too."""
+    Wi, Li = a.book_w + 2 * a.clear_xy, a.book_h + 2 * a.clear_xy
+    Di = a.book_t + a.per_book + a.clear_z
+    w = BAND_WALL
+
+    def ring(x, y0):
+        return (rrect(-w, y0 - w, x + w, y0 + Di + w, 0.5 + w)
+                - rrect(0, y0, x, y0 + Di, 0.5))
+    return slab(ring(Li, 0) + ring(Wi, Di + 2 * w + 4), 0, GAUGE_T)
 
 
 # ---------------------------------------------------------------- output
@@ -1178,6 +1197,10 @@ def generate(a, out_for, log=print):
     g = put(fit_gauge(a), "shared", gname, None, "fit-gauge")
     if g:
         log(f"  fit gauge -> {gname} ({g['size'][0]:.0f} x {g['size'][1]:.0f} mm)")
+    bname = f"{a.name}-fit-bands.stl"
+    fb = put(fit_bands(a), "shared", bname, None, "fit-bands")
+    if fb:
+        log(f"  fit bands -> {bname} ({fb['size'][0]:.0f} x {fb['size'][1]:.0f} mm)")
 
     failed = False
     for n in counts:
