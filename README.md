@@ -1,8 +1,21 @@
-# Book case generator
+# Book carrying case
 
-**Just want to print one?** Open `thinspace/START-HERE.md`: it says which
-file to print for your printer, and every file's size, bed and weight. Test
-pieces are in `test-pieces/` (its own `START-HERE.md`).
+3D-printable clamshell cases for one to five copies of any book, made to
+measure: plain, or sealed with a gasket and latch straps; two pieces or one
+piece printed in place. This repo holds the generators, not the STL files:
+every file is made from your book's size and your printer's bed.
+
+**Just want to print one?** Use the case lab in your browser:
+[jeremiahjohn.org/book-carrying-case](https://jeremiahjohn.org/book-carrying-case).
+It runs this generator (the JavaScript port in `js/`), shows each kind of
+case in 3D, and downloads the files with a picture guide.
+
+**Found a bug?** [Open an issue](https://github.com/glassdimly/book-carrying-case/issues/new?template=bug.yml),
+or use the lab's **Report a bug** button, which fills in your choices.
+
+**Making a set yourself:** `catalog.py` builds the whole organized set for
+one book into `<name>/` and `test-pieces/`, each with a `START-HERE.md` that
+says which file to print for your printer. Setup is under "Usage" below.
 
 ## What's here
 

@@ -15,12 +15,13 @@ import {spawn} from 'node:child_process';
 import {writeFileSync, mkdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {dirname, join} from 'node:path';
+import {tmpdir} from 'node:os';
 import Module from 'manifold-3d';
 import {defaults, validate, generate} from './bookcase.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PYTHON = process.env.PYTHON || 'python3';  // one with manifold3d 4.0.0 and trimesh, e.g. PYTHON=~/.venvs/cad/bin/python
-const TMP = '/tmp/claude/bookcase-parity';
+const TMP = join(tmpdir(), 'bookcase-parity');
 const VOL_TOL = 1e-4;
 
 const THIN = ['--width', '133.35', '--height', '203.2', '--thickness', '24.64', '--name', 'thinspace'];

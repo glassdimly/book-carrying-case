@@ -5,22 +5,23 @@ write (with mesh statistics), the checks' problems and the log.
 
 Nothing is written to the STL folders: bookcase.save is replaced by a
 function that builds the same trimesh object without exporting it, and the
-output folder is a throwaway directory under /tmp/claude.
+output folder is a throwaway directory in the system's temp folder.
 
-  /tmp/claude/cadenv/bin/python parity_ref.py < sets.json > ref.json
+  ~/.venvs/cad/bin/python parity_ref.py < sets.json > ref.json
 
 sets.json is a list of {"id": ..., "args": [bookcase.py CLI args]}.
 """
 import json
 import os
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import bookcase  # noqa: E402
 
-OUT = "/tmp/claude/bookcase-parity-py"
+OUT = os.path.join(tempfile.gettempdir(), "bookcase-parity-py")
 
 
 def main():

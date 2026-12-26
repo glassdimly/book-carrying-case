@@ -1,0 +1,35 @@
+name: Bug report
+description: Something went wrong in the case lab, or with a case you printed.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If you came from the lab's **Report a bug** button, your choices are already filled in below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What you did, and what happened. For a print, say which part and where.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: printer
+    attributes:
+      label: Printer, slicer and filament
+      placeholder: e.g. Ender 3, Cura 5, PETG
+  - type: textarea
+    id: settings
+    attributes:
+      label: Your choices in the lab
+      description: Filled in by the Report a bug button. Leave it as it is.
+      render: text
+  - type: textarea
+    id: photos
+    attributes:
+      label: Photos or screenshots
+      description: Drag images here.
