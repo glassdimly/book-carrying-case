@@ -1,0 +1,14 @@
+{
+  "name": "bookcase-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser and Node port of bookcase.py: 3D-printable clamshell book cases, built with manifold-3d (WASM).",
+  "type": "module",
+  "main": "bookcase.mjs",
+  "scripts": {
+    "parity": "node parity.mjs"
+  },
+  "dependencies": {
+    "manifold-3d": "4.0.0"
+  }
+}

@@ -13,6 +13,7 @@ pieces are in `test-pieces/` (its own `START-HERE.md`).
 | `thinspace/` | the set for *Thinspace*, laid out by printer size (below) |
 | `test-pieces/` | the same set for a small 40 × 60 × 20 mm block, to test hinges and latches |
 | `explainer/` | picture guides to the parts |
+| `js/` | the same generator in JavaScript, for the website (below) |
 
 Each set is laid out like this:
 
@@ -146,6 +147,23 @@ for any file that won't fit your bed. It also checks each design: the lid
 swings from closed to flat open without touching the base, the in-place
 print comes out as separate bodies, and the books fit. It exits with status
 1 if any check fails.
+
+### JavaScript port and the website
+
+`js/bookcase.mjs` is the generator ported to plain JavaScript on manifold's
+WebAssembly build (`manifold-3d`, the same 4.0.0 version as the Python
+package). It runs unchanged in Node and in a browser Web Worker, and powers
+the case maker at jeremiahjohn.org/thinspace/case, where each visitor's own
+browser builds their files. `js/parity.mjs` runs 16 parameter sets through
+both versions and fails on any difference in files, sizes, beds, check
+messages or triangle counts, or a volume more than 1e-4 apart (they agree to
+about 1e-14). After changing `bookcase.py`, make the same change in
+`bookcase.mjs`, then:
+
+```sh
+cd js && npm ci && PYTHON=~/.venvs/cad/bin/python node parity.mjs   # must print PASS
+bash ~/www/glass11.jeremy/web/frontend/scripts/sync-book-case.sh   # copy it to the site
+```
 
 ### Measure your book first
 

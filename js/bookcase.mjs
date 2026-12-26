@@ -1,0 +1,1319 @@
+// bookcase.mjs: a faithful JavaScript port of ../bookcase.py.
+//
+// Generates 3D-printable clamshell cases for 1..N paperbacks of a given size,
+// with manifold-3d (the same Manifold kernel and version, 4.0.0, as the Python
+// manifold3d package), so the output matches bookcase.py part by part.
+//
+// Runs unchanged in Node 22 and in a browser Web Worker: no Node-only APIs and
+// no import of manifold-3d. The caller loads the WASM module and passes it in,
+// so the website decides where manifold.wasm is served from:
+//
+//   import Module from 'manifold-3d';           // or a served copy of manifold.js
+//   import {defaults, validate, generate} from './bookcase.mjs';
+//   const wasm = await Module({locateFile: () => '/static/manifold.wasm'});
+//   wasm.setup();
+//   const params = defaults({book_w: 133.35, book_h: 203.2, book_t: 24.64,
+//                            counts: [1], sealed: true, gasket: 'tpu'});
+//   const errors = validate(params);            // [] when the input is sane
+//   const {files, problems, log} = generate(wasm, params);
+//   // files[i].stl is a Uint8Array of binary STL
+//
+// See ../bookcase.py for the design notes; the comments here follow it. All
+// dimensions are millimetres.
+//
+// Memory: Manifold and CrossSection objects live in WASM memory and must be
+// freed with .delete(). generate() installs a small tracker on the module (a
+// wrapper round every method that returns a Manifold or CrossSection) and frees
+// every object it made before it returns, including on error. Objects made
+// outside generate() are not touched.
+
+export const VERSION = '1.0.0';
+
+export const SEG = 96;          // circle segments for hinge and latch parts
+export const CORNER_SEG = 32;   // segments for rounded box corners
+
+/** Inches to millimetres, the same factor bookcase.py uses for --units in. */
+export function inchesToMm(x) {
+  return x * 25.4;
+}
+
+// Common printer beds (usable print area, mm), as in bookcase.py.
+export const BEDS = [
+  [180, 180, 'Bambu A1 mini'],
+  [220, 220, 'Ender 3'],
+  [250, 210, 'Prusa MK4S'],
+  [256, 256, 'Bambu A1, P1S, X1'],
+  [300, 300, ''],
+  [350, 350, ''],
+  [420, 420, 'Neptune 3 Max'],
+];
+export const BED_MARGIN = 2.0;      // kept clear each side for the skirt and bed clips
+
+// ---------------------------------------------------------------- parameters
+
+/** Every bookcase.py option, by its argparse dest name, with its default.
+ *  null means "resolved by defaults()" (as None does in parse_args). */
+const OPTION_DEFAULTS = Object.freeze({
+  book_w: null, book_h: null, book_t: null,       // mm (bookcase.py: --width etc. times units)
+  counts: [1, 2, 3, 4, 5],
+  mode: 'inplace',                                // inplace | pinned | both
+  sealed: false,
+  gasket: 'cord',                                 // cord | tpu
+  name: 'book',
+  light: false,
+  bed: null,                                      // your printer's bed [w, d], or null
+  material: 'petg',                               // petg | pla
+  // fit
+  clear_xy: 0.8, per_book: 0.6, clear_z: 1.0,
+  // shell
+  wall: null, floor: null, corner_r: 3.0, lip_h: 2.0, lip_clear: 0.25,
+  // hinge
+  knuckle_r: 5.5, knuckle_gap: 0.5, hinge_inset: 3.0, pin_d: 5.0, pin_tip: 0.25,
+  pin_clear: null, roof: 0.6, pin_r_base: 2.65, pin_r_lid: 2.85, pin_flat: 0.4,
+  head_r: 5.0, head_t: 2.0, clip_t: 1.6, clip_snap: 0.25, end_gap: 0.3,
+  // snap latch, unsealed
+  tab_t: 1.8, tab_w: 24.0, tab_window_w: 16.0, tab_gap: 0.4, tab_flex: 16.0, engage: 1.0,
+  // sealed
+  cord_d: 2.62, compress: 0.20, groove_w_factor: 1.3, tongue_h: 1.5, tongue_clear: 0.4,
+  flange: null, flange_h: 4.8, flange_h_lid: 5.5, lever_t: 4.0, lever_len: 20.0,
+  detent: 0.3, screw_pilot_r: 1.3, screw_clear_r: 1.7,
+  // sealed, print-in-place latch straps
+  strap_w: 14.0, strap_t: 3.0, strap_kr: 4.0, strap_pin_d: 3.0, strap_lk: 4.5,
+  strap_tab: 5.0, strap_ramp_deg: 30.0,
+});
+
+export const OPTION_NAMES = Object.freeze(Object.keys(OPTION_DEFAULTS));
+
+/**
+ * The complete parameter object: OPTION_DEFAULTS overlaid with `partial`, then
+ * the same resolution as bookcase.py parse_args (wall, floor, flange,
+ * pin_clear and density from sealed, light and material).
+ *
+ * Book size: give book_w/book_h/book_t in mm, or width/height/thickness with
+ * units 'mm' or 'in' (converted exactly as parse_args does). counts may be an
+ * array of ints or a "1,2,3" string. Keys that are not options are dropped.
+ *
+ * @param {Object} [partial]
+ * @returns {Object}
+ */
+export function defaults(partial = {}) {
+  const a = {};
+  for (const k of OPTION_NAMES) {
+    const v = partial[k];
+    a[k] = v === undefined ? OPTION_DEFAULTS[k] : v;
+  }
+  if (Array.isArray(a.counts)) a.counts = a.counts.slice();
+  else if (typeof a.counts === 'string') {
+    a.counts = a.counts.split(',').filter(c => c.trim()).map(c => Number(c.trim()));
+  }
+  if (Array.isArray(a.bed)) a.bed = a.bed.slice();
+  a.units = partial.units === 'in' ? 'in' : 'mm';
+  const k = a.units === 'in' ? 25.4 : 1.0;
+  for (const [dim, key] of [['width', 'book_w'], ['height', 'book_h'], ['thickness', 'book_t']]) {
+    if (partial[key] === undefined && partial[dim] !== undefined && partial[dim] !== null) {
+      a[key] = Number(partial[dim]) * k;
+    }
+  }
+  if (a.wall === null) a.wall = a.light ? (a.sealed ? 1.2 : 1.6) : (a.sealed ? 1.6 : 2.4);
+  if (a.floor === null) a.floor = a.light ? 1.2 : 1.6;
+  if (a.flange === null) a.flange = Math.max(4.4, 6.0 - a.wall);   // same rim, and outside size, whatever the wall
+  if (a.pin_clear === null) a.pin_clear = a.material === 'petg' ? 0.45 : 0.35;
+  a.density = a.material === 'petg' ? 1.27 : 1.24;                  // g/cm3
+  return a;
+}
+
+// [min, max] for each number option, in mm (strap_ramp_deg in degrees). Chosen
+// to keep the geometry valid (relations between options are checked separately
+// in validate()) and the run short. Exported so a form can use them as min/max.
+export const LIMITS = Object.freeze({
+  book_w: [20, 400], book_h: [20, 400], book_t: [2, 150],
+  clear_xy: [0, 5], per_book: [0, 5], clear_z: [0, 10],
+  wall: [1.0, 6.0], floor: [0.8, 5.0], corner_r: [0, 15], lip_h: [1.0, 6.0], lip_clear: [0.05, 1.0],
+  knuckle_r: [3.0, 12.0], knuckle_gap: [0.2, 1.5], hinge_inset: [0, 20], pin_d: [3.0, 10.0],
+  pin_tip: [0, 1.0], pin_clear: [0.1, 1.0], roof: [0, 2.0], pin_r_base: [1.5, 6.5], pin_r_lid: [1.5, 7.0],
+  pin_flat: [0, 1.0], head_r: [2.5, 12.0], head_t: [1.0, 5.0], clip_t: [0.8, 4.0], clip_snap: [0, 0.6],
+  end_gap: [0.1, 1.0],
+  tab_t: [1.0, 4.0], tab_w: [8, 60], tab_window_w: [4, 56], tab_gap: [0.1, 2.0], tab_flex: [6, 40],
+  engage: [0.3, 3.0],
+  cord_d: [1.0, 6.0], compress: [0.05, 0.4], groove_w_factor: [1.05, 2.0], tongue_h: [0.5, 4.0],
+  tongue_clear: [0.1, 1.0], flange: [2.0, 15.0], flange_h: [2.0, 15.0], flange_h_lid: [2.0, 15.0],
+  lever_t: [2.0, 8.0], lever_len: [10, 40], detent: [0.1, 1.0], screw_pilot_r: [0.8, 2.5],
+  screw_clear_r: [1.0, 2.5],
+  strap_w: [6, 30], strap_t: [1.5, 6.0], strap_kr: [2.5, 8.0], strap_pin_d: [1.5, 8.0], strap_lk: [2.0, 10.0],
+  strap_tab: [2.0, 15.0], strap_ramp_deg: [10, 60],
+});
+export const MAX_STACK = 400;     // mm of books in the biggest case
+export const MAX_COUNTS = 10;     // entries in counts
+
+/**
+ * Human-readable errors for out-of-range or inconsistent input; [] if the
+ * parameters are safe to pass to generate(). Expects the output of defaults().
+ * @param {Object} a
+ * @returns {string[]}
+ */
+export function validate(a) {
+  const errs = [];
+  if (!a || typeof a !== 'object') return ['parameters must be an object'];
+  const num = k => typeof a[k] === 'number' && Number.isFinite(a[k]);
+  for (const [k, [lo, hi]] of Object.entries(LIMITS)) {
+    if (!num(k)) errs.push(`${k} must be a number`);
+    else if (a[k] < lo || a[k] > hi) errs.push(`${k} must be between ${lo} and ${hi} (got ${a[k]})`);
+  }
+  for (const k of ['sealed', 'light']) if (typeof a[k] !== 'boolean') errs.push(`${k} must be true or false`);
+  const oneOf = (k, vals) => { if (!vals.includes(a[k])) errs.push(`${k} must be one of ${vals.join(', ')}`); };
+  oneOf('mode', ['inplace', 'pinned', 'both']);
+  oneOf('gasket', ['cord', 'tpu']);
+  oneOf('material', ['petg', 'pla']);
+  if (typeof a.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(a.name)) {
+    errs.push('name must be 1 to 40 letters, digits, - or _, starting with a letter or digit');
+  }
+  if (!Array.isArray(a.counts) || a.counts.length < 1 || a.counts.length > MAX_COUNTS) {
+    errs.push(`counts must list 1 to ${MAX_COUNTS} book counts`);
+  } else {
+    if (a.counts.some(n => !Number.isInteger(n) || n < 1 || n > 10)) errs.push('each count must be a whole number from 1 to 10');
+    if (new Set(a.counts).size !== a.counts.length) errs.push('counts must not repeat');
+  }
+  if (a.bed !== null && a.bed !== undefined) {
+    if (!Array.isArray(a.bed) || a.bed.length !== 2 || a.bed.some(v => typeof v !== 'number' || !(v >= 50 && v <= 1000))) {
+      errs.push('bed must be [width, depth], each 50 to 1000 mm');
+    }
+  }
+  if (errs.length) return errs;     // the relations below need sane numbers
+
+  // relations that keep the geometry valid
+  const Wi = a.book_w + 2 * a.clear_xy, Li = a.book_h + 2 * a.clear_xy;
+  const nMax = Math.max(...a.counts);
+  if (nMax * (a.book_t + a.per_book) + a.clear_z > MAX_STACK) {
+    errs.push(`the biggest case holds ${(nMax * (a.book_t + a.per_book)).toFixed(0)} mm of books; the limit is ${MAX_STACK} mm`);
+  }
+  const r = a.pin_d / 2;
+  if (a.knuckle_r < r + a.pin_tip + a.pin_clear + a.roof + 1.0) {
+    errs.push('knuckle_r is too small for the pin and its hole (needs pin_d/2 + pin_tip + pin_clear + roof + 1)');
+  }
+  if (a.pin_r_base < r || a.pin_r_base > r + 1.0) errs.push('pin_r_base must be from pin_d/2 to pin_d/2 + 1');
+  if (a.pin_r_lid < a.pin_r_base || a.pin_r_lid > r + 1.5) errs.push('pin_r_lid must be from pin_r_base to pin_d/2 + 1.5');
+  if (a.knuckle_r < a.pin_r_lid + a.roof + 1.0) errs.push('knuckle_r is too small for the pinned hinge hole (needs pin_r_lid + roof + 1)');
+  if (a.pin_flat > r - 1.0) errs.push('pin_flat must leave at least 1 mm of the rod below its centre');
+  const neck = r - 0.8;
+  if (neck - a.clip_snap < 0.3) errs.push('clip_snap is too big for the pin: the clip mouth closes up');
+  if (a.head_r < r + 1.0) errs.push('head_r must be at least pin_d/2 + 1');
+  const hingeLen = Li - 2 * a.hinge_inset;
+  const k = hingeLen > 100 ? 5 : 3;
+  if ((hingeLen - (k - 1) * a.knuckle_gap) / k < 3.0) errs.push('hinge_inset leaves the hinge knuckles under 3 mm long');
+  if (a.corner_r > Math.min(Wi, Li) / 4) errs.push('corner_r must be at most a quarter of the inside width');
+  if (!a.sealed) {
+    if (a.wall / 2 - a.lip_clear < 0.3) errs.push('lip_clear must leave at least 0.3 mm of lid wall beside the lip (wall/2 - lip_clear)');
+    if (a.tab_window_w > a.tab_w - 4) errs.push('tab_window_w must be at least 4 mm narrower than tab_w');
+    if (a.tab_window_w - 1.0 < 2.0) errs.push('tab_window_w is too small for the latch bump');
+    if (a.tab_w > Li + 2 * a.wall - 2) errs.push('tab_w must fit the front wall: at most the inside height + 2 x wall - 2 mm');
+  } else {
+    const Gw = a.groove_w_factor * a.cord_d;
+    if (Gw - 2 * a.tongue_clear < 0.6) errs.push('tongue_clear leaves the tongue under 0.6 mm wide');
+    const back = a.wall + a.flange;
+    if (Gw > back - 0.8) errs.push('the gasket groove is wider than the rim: lower cord_d or groove_w_factor, or raise flange');
+    if (a.screw_clear_r < a.screw_pilot_r) errs.push('screw_clear_r must be at least screw_pilot_r');
+    // latch strap hook must fit under the flange (bookcase.py raises SystemExit otherwise)
+    const s = a.compress * a.cord_d + 0.2;
+    const uRc = 0.5 + s / Math.tan(a.strap_ramp_deg * Math.PI / 180) + 0.4 + 0.45;
+    if (uRc + 0.45 + 0.3 > a.flange) errs.push("latch strap: hook doesn't fit under the flange; raise flange or strap_ramp_deg");
+    if (a.strap_pin_d / 2 + a.pin_tip + a.pin_clear + a.roof + 0.8 > a.strap_kr) {
+      errs.push('strap_kr is too small for the strap pin and its hole');
+    }
+    if (a.strap_t < a.strap_kr * 0.25 || a.strap_t > 2 * a.strap_kr) errs.push('strap_t must be from strap_kr/4 to 2 x strap_kr');
+    // four latches: two on the front at 1/4 and 3/4 of the height, one on each end
+    const span = a.strap_w + 2 * (a.knuckle_gap + a.strap_lk);
+    const ri = Math.max(a.corner_r - a.wall, 0.5);
+    if (span + 2 * ri + 2 > Wi) {
+      errs.push(`sealed cases need a book at least ${Math.ceil(span + 2 * ri + 2 - 2 * a.clear_xy)} mm wide for the end latches`);
+    }
+    if (span / 2 + ri + 1 > Li / 4) {
+      errs.push(`sealed cases need a book at least ${Math.ceil(4 * (span / 2 + ri + 1) - 2 * a.clear_xy)} mm tall for the front latches`);
+    }
+  }
+  return errs;
+}
+
+export function variantName(a) {
+  return (a.sealed ? 'sealed' : 'plain') + (a.light ? '-light' : '');
+}
+
+// ------------------------------------------------- Python-compatible format
+// Log and problem lines match bookcase.py's f-strings exactly, including
+// Python's round-half-to-even on exact ties.
+
+function roundDecimal(x, d) {
+  // exact decimal expansion of the double, then round half to even
+  const neg = x < 0 || Object.is(x, -0);
+  const s = Math.abs(x).toFixed(100);
+  let [ip, fp] = s.split('.');
+  const keep = fp.slice(0, d), rest = fp.slice(d);
+  let digits = ip + keep;
+  let up = false;
+  if (rest[0] > '5') up = true;
+  else if (rest[0] === '5') {
+    if (/[1-9]/.test(rest.slice(1))) up = true;
+    else up = (Number(digits[digits.length - 1]) % 2) === 1;
+  }
+  if (up) {
+    const arr = digits.split('');
+    let i = arr.length - 1;
+    while (i >= 0) {
+      if (arr[i] === '9') { arr[i] = '0'; i--; } else { arr[i] = String(Number(arr[i]) + 1); break; }
+    }
+    if (i < 0) arr.unshift('1');
+    digits = arr.join('');
+  }
+  const il = digits.length - d;
+  const out = d > 0 ? digits.slice(0, il) + '.' + digits.slice(il) : digits;
+  return (neg ? '-' : '') + out;
+}
+
+/** Python format(x, '.{d}f'). */
+export function fmtF(x, d) {
+  return roundDecimal(x, d);
+}
+
+/** Python round(x, d) (round(x) when d is 0). */
+export function pyRound(x, d = 0) {
+  return Number(roundDecimal(x, d));
+}
+
+/** Python format(x, 'g'). */
+export function fmtG(x) {
+  if (x === 0) return Object.is(x, -0) ? '-0' : '0';
+  if (!Number.isFinite(x)) return x > 0 ? 'inf' : x < 0 ? '-inf' : 'nan';
+  const e = Number(x.toExponential(5).split('e')[1]);
+  const strip = s => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s);
+  if (e >= -4 && e < 6) return strip(fmtF(x, 5 - e));
+  let [m, ex] = x.toExponential(5).split('e');
+  const n = Number(ex);
+  return strip(m) + 'e' + (n < 0 ? '-' : '+') + String(Math.abs(n)).padStart(2, '0');
+}
+
+function pyStr(v) {
+  return v === null || v === undefined ? 'None' : String(v);
+}
+
+// ------------------------------------------------------- WASM object tracking
+
+const TRACKED = Symbol.for('bookcase.mjs.tracked');
+const SKIP = new Set(['constructor', 'delete', 'isDeleted', 'deleteLater', 'isAliasOf']);
+const arenas = [];
+let isHandle = () => false;
+
+function track(v) {
+  if (arenas.length === 0) return v;
+  const top = arenas[arenas.length - 1];
+  if (Array.isArray(v)) {
+    for (const x of v) if (isHandle(x)) top.add(x);
+  } else if (isHandle(v)) {
+    top.add(v);
+  }
+  return v;
+}
+
+function wrapFunctions(obj) {
+  for (const name of Object.getOwnPropertyNames(obj)) {
+    if (name.startsWith('_') || SKIP.has(name) || ['length', 'name', 'prototype', 'arguments', 'caller'].includes(name)) continue;
+    const desc = Object.getOwnPropertyDescriptor(obj, name);
+    if (!desc || typeof desc.value !== 'function' || desc.value[TRACKED]) continue;
+    const f = desc.value;
+    const g = function (...args) { return track(f.apply(this, args)); };
+    g[TRACKED] = true;
+    Object.defineProperty(obj, name, {...desc, value: g});
+  }
+}
+
+/** Install the tracker on a manifold-3d module (once). It changes nothing
+ *  unless an arena is open, so other code using the module is unaffected. */
+function installTracking(wasm) {
+  if (!wasm[TRACKED]) {
+    for (const C of [wasm.Manifold, wasm.CrossSection]) {
+      wrapFunctions(C);                      // static constructors and batch ops
+      let p = C.prototype;
+      while (p && p !== Object.prototype) {  // methods live on the embind class prototype
+        wrapFunctions(p);
+        p = Object.getPrototypeOf(p);
+      }
+    }
+    wasm[TRACKED] = true;
+  }
+  const {Manifold, CrossSection} = wasm;
+  isHandle = x => x !== null && typeof x === 'object' && (x instanceof Manifold || x instanceof CrossSection);
+}
+
+function freeArena(set) {
+  for (const o of set) {
+    try { if (!o.isDeleted()) o.delete(); } catch (e) { /* already gone */ }
+  }
+  set.clear();
+}
+
+// Handles stored on a Case (groove_cut, levers): they outlive the method that
+// made them, up to the end of the case's root scope.
+const persisted = new Set();
+
+function handlesIn(v, out = []) {
+  if (Array.isArray(v)) for (const x of v) handlesIn(x, out);
+  else if (isHandle(v)) out.push(v);
+  return out;
+}
+
+/** Keep a handle (or array of them) past the end of the current scope. */
+function persist(v) {
+  for (const h of handlesIn(v)) persisted.add(h);
+  return v;
+}
+
+/** Free handles now (a Python temporary that dies here). */
+function free(...vs) {
+  for (const h of handlesIn(vs)) {
+    persisted.delete(h);
+    if (!h.isDeleted()) h.delete();
+  }
+}
+
+/** Run fn with its own arena: every WASM object made inside is freed when it
+ *  returns, except a returned handle (or nested array of handles) and any
+ *  persisted handle, which move to the enclosing arena. A root scope frees
+ *  persisted handles too.
+ *
+ *  Scoping every function this way also makes object lifetimes match the
+ *  Python original, where a function's locals die when it returns. That
+ *  matters beyond memory: Manifold flattens nested Booleans of the same kind
+ *  into one batch only when no other handle refers to the inner node, so
+ *  handles left alive change the triangulation (never the solid). */
+function scope(fn, root = false) {
+  const set = new Set();
+  arenas.push(set);
+  let result;
+  try {
+    result = fn();
+  } finally {
+    arenas.pop();
+    const keep = handlesIn(result);
+    for (const x of keep) set.delete(x);
+    const up = [];
+    for (const x of set) {
+      if (persisted.has(x)) {
+        if (root) persisted.delete(x);
+        else { set.delete(x); up.push(x); }
+      }
+    }
+    freeArena(set);
+    track(keep);
+    track(up);
+  }
+  return result;
+}
+
+/** fn wrapped so each call runs in its own scope. */
+function scoped(fn) {
+  return function (...args) { return scope(() => fn.apply(this, args)); };
+}
+
+// ---------------------------------------------------------------- helpers
+// CS and M are the manifold-3d classes, set by generate() for its run.
+let CS = null, M = null;
+
+/** A CrossSection from contours (CCW outlines, Positive fill rule). */
+function poly(contours) {
+  return track(new CS(contours));
+}
+
+/** Python CrossSection.hull_points. */
+function _hullPoints(pts) {
+  return CS.hull([pts]);
+}
+
+/** Python Manifold.transform's 3x4 row-major matrix -> manifold-3d's
+ *  column-major Mat4. */
+function mat34(r) {
+  return [r[0][0], r[1][0], r[2][0], 0,
+          r[0][1], r[1][1], r[2][1], 0,
+          r[0][2], r[1][2], r[2][2], 0,
+          r[0][3], r[1][3], r[2][3], 1];
+}
+
+/** Rounded rectangle cross-section from (x0,y0) to (x1,y1). */
+function _rrect(x0, y0, x1, y1, r) {
+  r = Math.max(Math.min(r, (x1 - x0) / 2 - 0.01, (y1 - y0) / 2 - 0.01), 0.0);
+  const sq = CS.square([x1 - x0 - 2 * r, y1 - y0 - 2 * r]).translate([x0 + r, y0 + r]);
+  return r > 0 ? sq.offset(r, 'Round', 2.0, CORNER_SEG) : sq;
+}
+
+function _slab(cs, z0, z1) {
+  return M.extrude(cs, z1 - z0).translate([0, 0, z0]);
+}
+
+function _box(x0, y0, z0, x1, y1, z1) {
+  return M.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+}
+
+/** Extrude a cross-section drawn in (x, z) along +y from y0 to y1. */
+function _alongY(cs, y0, y1) {
+  return M.extrude(cs, y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0]);
+}
+
+/** Extrude a cross-section drawn in (y, z) along +x from x0 to x1. */
+function _alongX(cs, x0, x1) {
+  return M.extrude(cs, x1 - x0).transform(mat34([[0, 0, 1, x0], [1, 0, 0, 0], [0, 1, 0, 0]]));
+}
+
+/** Circle with a 45-degree point, so a horizontal hole (or pin) prints
+ *  without support. up=+1 points toward +z, -1 toward -z (in the (x, z)
+ *  section). cap clips the point at that radius, leaving a short flat. */
+function _teardrop(r, up, cap = null) {
+  const circ = CS.circle(r, SEG);
+  const k = r * Math.sqrt(0.5);
+  let v = hullPoints([[-k, up * k], [k, up * k], [0, up * r * Math.sqrt(2)]]);
+  if (cap !== null) v = v.intersect(CS.circle(cap, SEG));
+  return circ.add(v);
+}
+
+/** How far `pin` can move along z (sign +1 up, -1 down) and stay inside
+ *  `hole`, both (x, z) cross-sections that start concentric. */
+function liftLimit(hole, pin, sign) {
+  let lo = 0.0, hi = 5.0;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (scope(() => pin.translate([0, sign * mid]).subtract(hole).area()) < 1e-4) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function _spinZ(m, cx, cy, deg) {
+  return m.translate([-cx, -cy, 0]).rotate([0, 0, deg]).translate([cx, cy, 0]);
+}
+
+function union(parts) {
+  parts = parts.filter(p => p !== null && p !== undefined);
+  return parts.length ? M.union(parts) : null;
+}
+
+const rrect = scoped(_rrect), slab = scoped(_slab), box = scoped(_box), alongY = scoped(_alongY),
+  alongX = scoped(_alongX), teardrop = scoped(_teardrop), spinZ = scoped(_spinZ), hullPoints = scoped(_hullPoints);
+
+function range(a, b, step = 1) {
+  const out = [];
+  for (let i = a; i < b; i += step) out.push(i);
+  return out;
+}
+
+/** Volume of a temporary, which is then freed. */
+function tempVol(m) {
+  const v = m.volume();
+  free(m);
+  return v;
+}
+
+// ---------------------------------------------------------------- design
+class Case {
+  constructor(a, n, mode = 'pinned') {
+    this.a = a; this.n = n; this.mode = mode;
+    const w = a.wall, f = a.floor;
+    // interior: x across the book's width, y along its height, z = stack
+    this.Wi = a.book_w + 2 * a.clear_xy;
+    this.Li = a.book_h + 2 * a.clear_xy;
+    this.Di = n * (a.book_t + a.per_book) + a.clear_z;
+    // outer half height (base and lid are the same height)
+    this.Hh = Math.max(this.Di / 2 + f, 13.0);
+    this.sealed = a.sealed;
+    this.Fw = a.sealed ? a.flange : 0.0;           // rim flange, sealed only
+    this.back = w + this.Fw;                       // interior face to outer face at the rim
+    this.ax = -this.back - (a.knuckle_r + a.knuckle_gap);   // hinge axis x (z = 0)
+    this.ri = Math.max(a.corner_r - w, 0.5);       // inside corner radius
+    this.neck_r = a.pin_d / 2 - 0.8;               // printed rod: groove for the clip
+    // unsealed: the lid wall beside the lip's notch keeps at least 0.95 mm
+    this.band = a.sealed ? 0.0 : Math.max(0.0, pyRound(0.95 - (w / 2 - a.lip_clear), 3));
+    if (a.sealed) {
+      const d = a.cord_d;
+      this.zc = this.hingeRise();                  // lid rides this high when latched
+      this.Gw = a.groove_w_factor * d;
+      this.Gd = (a.tongue_h - this.zc) + d * (1 - a.compress);
+      this.g_mid = this.back / 2;                  // groove centre line, offset from interior
+      this.ramp = a.compress * d + 0.2;            // lever pull-down
+      this.vS = 1.6;                               // keeper ledge top, above the lid rim
+      this.vP0 = this.vS + this.zc + this.ramp;    // lever underside, world z
+      if (mode === 'inplace') this.strapSetup();
+    }
+  }
+
+  /** Interior footprint grown by o (concentric rounded rectangle). */
+  off(o) {
+    return rrect(-o, -o, this.Wi + o, this.Li + o, this.ri + o);
+  }
+
+  // ---- shells
+  shells() {
+    const a = this.a, w = a.wall, Hh = this.Hh;
+    if (this.sealed) return this.sealedShells();
+    const Li = this.Li;
+    const Db = Hh - a.floor;
+    const inner = this.off(0);
+    const c = a.lip_clear;
+    let base = slab(this.off(w), -Hh, 0).subtract(slab(inner, -Db, 1));
+    // lip: inner half of front and side walls, standing above the seam.
+    // None on the hinge wall (it would hit the lid as it swings).
+    const lip = slab(this.off(w / 2).subtract(inner), 0, a.lip_h)
+      .subtract(box(-w - 1, -w - 1, -1, c, Li + w + 1, a.lip_h + 1));
+    base = base.add(lip);
+    let lid = slab(this.off(w), 0, Hh).subtract(slab(inner, -1, Hh - a.floor));
+    const notch = slab(this.off(w / 2 + c).subtract(inner), -1, a.lip_h + c)
+      .subtract(box(-w - 1, -w - 1, -2, 0, Li + w + 1, a.lip_h + 2));
+    if (this.band > 0) {
+      const bt = this.band, zb = a.lip_h + c;
+      let band = slab(this.off(w + bt), 0, zb).add(M.hull(
+        [slab(this.off(w + bt), zb - 0.01, zb), slab(this.off(w), zb + bt, zb + bt + 0.01)]));
+      band = band.subtract(slab(this.off(w - 0.01), -1, Hh))
+        .intersect(box(0, -w - bt - 1, 0, this.Wi + w + bt + 1, Li + w + bt + 1, Hh));
+      lid = lid.add(band);
+    }
+    return [base, lid.subtract(notch)];
+  }
+
+  sealedShells() {
+    const a = this.a, w = a.wall, Fw = this.Fw, Hh = this.Hh;
+    const inner = this.off(0);
+    const B = this.back;
+    // base: wall, rim flange with a 45-degree chamfer under it, gasket groove
+    let base = slab(this.off(w), -Hh, 0);
+    let fl = slab(this.off(B), -a.flange_h, 0);
+    let ch = M.hull([slab(this.off(B), -a.flange_h - 0.01, -a.flange_h),
+                     slab(this.off(w), -a.flange_h - Fw, -a.flange_h - Fw + 0.01)]);
+    base = base.add(fl).add(ch).intersect(box(-B - 1, -B - 1, -Hh, this.Wi + B + 1, this.Li + B + 1, 0));
+    base = base.subtract(slab(inner, -(Hh - a.floor), 1));
+    const g1 = this.g_mid - this.Gw / 2, g2 = this.g_mid + this.Gw / 2;
+    // cut last (in build), after the hinge webs are added
+    this.groove_cut = persist(slab(this.off(g2).subtract(this.off(g1)), -this.Gd, 1));
+    // lid: wall, flange (taller, to hold the latch slots), chamfer, tongue
+    const fh = a.flange_h_lid;
+    let lid = slab(this.off(w), 0, Hh);
+    fl = slab(this.off(B), 0, fh);
+    ch = M.hull([slab(this.off(B), fh, fh + 0.01),
+                 slab(this.off(w), fh + Fw - 0.01, fh + Fw)]);
+    lid = lid.add(fl).add(ch).intersect(box(-B - 1, -B - 1, 0, this.Wi + B + 1, this.Li + B + 1, Hh));
+    lid = lid.subtract(slab(inner, -1, Hh - a.floor));
+    const tc = a.tongue_clear;
+    lid = lid.add(slab(this.off(g2 - tc).subtract(this.off(g1 + tc)), -a.tongue_h, 0.01));
+    return [base, lid];
+  }
+
+  // ---- hinge
+  /** (x, z) section of one knuckle plus the web joining it to its wall.
+   *  Base webs sit below the seam, lid webs above it. */
+  knuckleProfile(owner) {
+    const a = this.a;
+    const R = a.knuckle_r, ax = this.ax, Hh = this.Hh;
+    const wall_x = -a.wall / 2;                    // web runs into the middle of the wall
+    const h = (wall_x - ax) + R * Math.sqrt(2);    // 45-degree tangent meets the wall here
+    const circle = CS.circle(R, SEG).translate([ax, 0]);
+    const s = owner === 'base' ? -1 : 1;
+    const seg = hullPoints([[wall_x, 0], [wall_x + 0.01, 0], [wall_x, s * h], [wall_x + 0.01, s * h]]);
+    const web = CS.hull([circle, seg]);
+    const half = CS.square([80, Hh]).translate([ax - 30, owner === 'base' ? -Hh : 0]);
+    return circle.add(web.intersect(half));
+  }
+
+  hinge(mode) {
+    const a = this.a;
+    const Li = this.Li, ax = this.ax;
+    const y0 = a.hinge_inset, y1 = Li - a.hinge_inset;
+    const g = a.knuckle_gap;
+    const k = (y1 - y0) > 100 ? 5 : 3;
+    const s = (y1 - y0 - (k - 1) * g) / k;
+    const segs = range(0, k).map(i => [y0 + i * (s + g), y0 + i * (s + g) + s]);
+    this.hinge_len = y1 - y0;
+    const prof = {base: this.knuckleProfile('base'), lid: this.knuckleProfile('lid')};
+    let base_k = union(range(0, k, 2).map(i => alongY(prof.base, ...segs[i])));
+    let lid_k = union(range(1, k, 2).map(i => alongY(prof.lid, ...segs[i])));
+
+    if (mode === 'inplace') {
+      // Solid pin, part of the base, through every knuckle; the lid hole is
+      // round with a pointed roof (see bookcase.py).
+      const r = a.pin_d / 2, t = a.pin_tip, c = a.pin_clear;
+      const pin = alongY(teardrop(r, -1, r + t), y0, y1).translate([ax, 0, 0]);
+      const rh = r + t + c;
+      const hole = alongY(teardrop(rh, -1, rh + a.roof), -1, Li + 1).translate([ax, 0, 0]);
+      base_k = base_k.add(pin);
+      lid_k = lid_k.subtract(hole);
+    } else {   // pinned: teardrop holes, pointing up in each half's print orientation
+      const hb = alongY(teardrop(a.pin_r_base, +1, a.pin_r_base + a.roof), -1, Li + 1).translate([ax, 0, 0]);
+      const hl = alongY(teardrop(a.pin_r_lid, -1, a.pin_r_lid + a.roof), -1, Li + 1).translate([ax, 0, 0]);
+      base_k = base_k.subtract(hb);
+      lid_k = lid_k.subtract(hl);
+    }
+    return [base_k, lid_k];
+  }
+
+  // ---- snap latch (unsealed)
+  /** Lid: a springy tab hanging over the front wall with a window in it.
+   *  Base: a wedge bump that snaps into the window. */
+  snapLatch() {
+    const a = this.a;
+    const Wi = this.Wi, Li = this.Li, Hh = this.Hh, w = a.wall;
+    const face = Wi + w;
+    const tg = a.tab_gap + this.band, tt = a.tab_t, tw = a.tab_w, ww = a.tab_window_w;  // tab clears the seam band
+    const c0 = 2.0, wh = 3.6, bh = 4.0;                 // solid, window, bar heights
+    const z_bot = -(c0 + wh + bh);
+    const z_top = Math.min(Hh, a.tab_flex + c0 + wh);   // tab root (top of the tab)
+    const yc = Li / 2;
+    const x0 = face + tg, x1 = face + tg + tt;
+
+    let tab = box(x0, yc - tw / 2, z_bot, x1, yc + tw / 2, z_top);
+    tab = tab.subtract(box(x0 - 1, yc - ww / 2, -c0 - wh, x1 + 1, yc + ww / 2, -c0));
+    const lip = hullPoints([[x1 - 0.01, z_bot], [x1 + 1.5, z_bot], [x1 - 0.01, z_bot + 1.5]]);
+    tab = tab.add(alongY(lip, yc - tw / 2, yc + tw / 2));
+    let root = box(face - 0.6, yc - tw / 2, z_top - 3, x1, yc + tw / 2, z_top);
+    const gus = hullPoints([[face - 0.6, z_top], [x1, z_top], [face - 0.6, z_top + (x1 - face + 0.6)]]);
+    root = root.add(alongY(gus, yc - tw / 2, yc + tw / 2));
+    root = root.intersect(box(face - 1, -1, -Hh, x1 + 1, Li + 1, Hh));
+    const lid_latch = tab.add(root);
+
+    const bp = tg + a.engage, bw = ww - 1.0;
+    const zb = -c0 - wh + 0.3;
+    const bump = hullPoints([[face - 0.6, zb], [face + bp, zb], [face + bp, zb + 0.4],
+                             [face - 0.6, zb + 0.4 + (bp + 0.6) * 2.0]]);
+    const base_latch = alongY(bump, yc - bw / 2, yc + bw / 2);
+    return [base_latch, lid_latch];
+  }
+
+  // ---- turn-lock levers (sealed)
+  /** (x, y, outward normal angle in degrees) of each lever, on the wall's
+   *  outer face (not the flange face). */
+  latchSites() {
+    const w = this.a.wall, Wi = this.Wi, Li = this.Li;
+    return [[Wi + w, Li * 0.25, 0], [Wi + w, Li * 0.75, 0],
+            [Wi / 2, Li + w, 90], [Wi / 2, -w, -90]];
+  }
+
+  place(m, site) {
+    const [x, y, ang] = site;
+    return m.rotate([0, 0, ang]).translate([x, y, 0]);
+  }
+
+  /** One lever in its closed pose, local frame (see bookcase.py). */
+  leverLocal() {
+    const a = this.a, Fw = this.Fw;
+    const Cu = Fw + 4.5;
+    const z0 = this.vP0, t = a.lever_t;
+    const plan = CS.circle(5.0, SEG).translate([Cu, 0])
+      .add(CS.square([Cu - (Fw - 2.0), 6.0]).translate([Fw - 2.0, -3.0]))
+      .add(rrect(Cu - 3.0, 0, Cu + 3.0, a.lever_len, 3.0));
+    let lever = slab(plan, z0, z0 + t);
+    // arm underside inside the slot: lead-in ramp, flat, ridge
+    const r = this.ramp, rd = a.detent;
+    const prof = poly([[[-3.0, z0], [-1.0, z0 - r], [0.8, z0 - r], [1.6, z0 - r - rd],
+                        [2.4, z0 - r], [3.0, z0 - r], [3.0, z0 + 0.5], [-3.0, z0 + 0.5]]]);
+    lever = lever.add(alongX(prof, Fw - 2.0, Fw - 0.1));
+    const hole = M.cylinder(t + 4, a.screw_clear_r, -1, SEG).translate([Cu, 0, z0 - 2]);
+    return lever.subtract(hole);
+  }
+
+  /** Base boss the lever turns on. */
+  bossLocal() {
+    const a = this.a, Fw = this.Fw, Hh = this.Hh;
+    const Cu = Fw + 4.5, br = 4.2;
+    const col = CS.hull([CS.circle(br, SEG).translate([Cu, 0]),
+                         CS.square([1.0, 2 * br]).translate([Fw - 1.0, -br])]);
+    const fh = a.flange_h;
+    let boss = slab(col, -fh, 0.0).add(slab(CS.circle(br, SEG).translate([Cu, 0]), -0.5, this.vP0));
+    const drop = Cu + br + 1.0;
+    const gus = M.hull([slab(col, -fh - 0.01, -fh),
+                        slab(CS.square([1.0, 2 * br]).translate([-1.0, -br]), -fh - drop, -fh - drop + 0.01)]);
+    boss = boss.add(gus).intersect(box(-1, -10, -Hh, Cu + 10, 10, this.vP0));
+    const pilot = M.cylinder(11, a.screw_pilot_r, -1, SEG).translate([Cu, 0, this.vP0 - 10]);
+    return boss.subtract(pilot);
+  }
+
+  /** Cut in the lid flange: the arm's swept path, plus the detent groove. */
+  slotLocal() {
+    const a = this.a, Fw = this.Fw;
+    const Cu = Fw + 4.5;
+    const arm = box(Fw - 2.3, -3.3, this.vS, Fw + 1.0, 3.3, this.vP0 + a.lever_t + 0.4);
+    const sweep = union(range(0, 104, 4).map(ang => spinZ(arm, Cu, 0, -ang)));
+    const groove = alongX(poly([[[0.6, this.vS + 0.01], [1.6, this.vS - a.detent - 0.05], [2.6, this.vS + 0.01]]]),
+                          Fw - 2.6, Fw + 0.1);
+    return sweep.add(groove);
+  }
+
+  sealedLatch() {
+    const sites = this.latchSites();
+    const bosses = union(sites.map(s => this.place(this.bossLocal(), s)));
+    const slots = union(sites.map(s => this.place(this.slotLocal(), s)));
+    const levers = sites.map(s => this.place(this.leverLocal(), s));
+    return [bosses, slots, levers];
+  }
+
+  /** How far the gasket can push the lid up at the hinge: the play between
+   *  pin and holes, taken from their actual (pointed) shapes. */
+  hingeRise() {
+    const a = this.a, r = this.a.pin_d / 2;
+    return scope(() => {
+      if (this.mode === 'inplace') {
+        const rh = r + a.pin_tip + a.pin_clear;
+        return liftLimit(teardrop(rh, -1, rh + a.roof), teardrop(r, -1, r + a.pin_tip), -1);
+      }
+      const rod = CS.circle(r, SEG);
+      const rb = a.pin_r_base, rl = a.pin_r_lid;
+      return (liftLimit(teardrop(rb, +1, rb + a.roof), rod, +1)       // rod up in the base hole
+              + liftLimit(teardrop(rl, -1, rl + a.roof), rod, -1));   // lid up round the rod
+    });
+  }
+
+  // ---- latch straps (sealed, print in place)
+  strapSetup() {
+    const a = this.a, Fw = this.Fw;
+    const kr = a.strap_kr, st = a.strap_t;
+    // hinge axis: the knuckle clears the lid wall and the strap plate clears
+    // both flanges by 0.4 mm; the knuckle's top is flush with the lid's top
+    this.uH = Math.max(kr + 0.4, Fw + 0.4 + st - kr);
+    this.zH = this.Hh - kr;
+    this.u_plate = this.uH + kr - st;                 // strap plate's inner face
+    this.z_ceil = -a.flange_h;                        // underside of the base flange (world z)
+    this.z_top = this.z_ceil - this.zc;               // hook's flat top, lid frame
+    this.s_ramp = a.compress * a.cord_d + 0.2;        // ramp at the hook's tip
+    const u_tip = 0.5;
+    this.u_tip = u_tip;
+    this.u_f0 = u_tip + this.s_ramp / Math.tan(a.strap_ramp_deg * Math.PI / 180);
+    this.u_rc = this.u_f0 + 0.4 + 0.45;               // detent ridge centre
+    if (this.u_rc + 0.45 + 0.3 > Fw) {
+      throw new Error("latch strap: hook doesn't fit under the flange; raise --flange or --strap-ramp-deg");
+    }
+    this.z_hb = this.z_top - this.s_ramp - 2.0;       // hook's underside at the tip; it slopes down
+    this.z_root = this.z_top - 4.0;                   // to here at the strap, so the root is thick
+    this.z_bot = this.z_root - a.strap_tab;           // pull tab below the hook
+  }
+
+  /** One strap, closed. */
+  strapLocal() {
+    const a = this.a;
+    const kr = a.strap_kr, sw = a.strap_w / 2, uH = this.uH, zH = this.zH;
+    const rp = a.strap_pin_d / 2;
+    const rh = rp + a.pin_tip + a.pin_clear;
+    const knuckle = teardrop(kr, +1).rotate(-90).intersect(CS.square([2 * kr, 4 * kr]).translate([-kr, -2 * kr]));
+    let strap = alongY(knuckle.translate([uH, zH]), -sw, sw);
+    strap = strap.add(box(this.u_plate, -sw, this.z_bot, uH + kr, sw, zH));
+    const d = a.detent, zt = this.z_top, s = this.s_ramp;
+    const r0 = this.u_rc - 0.45, r1 = this.u_rc + 0.45;
+    const hook = poly([[[this.u_tip, this.z_hb], [this.u_plate + 0.01, this.z_root], [this.u_plate + 0.01, zt],
+                        [r1, zt], [r1 - d, zt + d], [r0 + d, zt + d], [r0, zt], [this.u_f0, zt],
+                        [this.u_tip, zt - s]]]);
+    strap = strap.add(alongY(hook, -sw, sw));
+    const hole = teardrop(rh, +1, rh + a.roof).rotate(90).translate([uH, zH]);
+    return strap.subtract(alongY(hole, -sw - 1, sw + 1));
+  }
+
+  /** Lid knuckles either side of the strap, and the pin (part of the lid). */
+  strapKnucklesLocal() {
+    const a = this.a, w = this.a.wall;
+    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.knuckle_gap, lk = a.strap_lk;
+    const uH = this.uH, zH = this.zH, Hh = this.Hh;
+    const td = teardrop(kr, +1).translate([uH, zH]);
+    const seg = CS.square([0.01, Hh - (zH - kr)]).translate([-w / 2, zH - kr]);
+    const prof = CS.hull([td, seg]).intersect(CS.square([40, 40]).translate([-20, Hh - 40]));
+    const ks = union([alongY(prof, sw + g, sw + g + lk), alongY(prof, -sw - g - lk, -sw - g)]);
+    const rp = a.strap_pin_d / 2;
+    const pin = alongY(teardrop(rp, +1, rp + a.pin_tip).translate([uH, zH]), -sw - g - lk / 2, sw + g + lk / 2);
+    return ks.add(pin);
+  }
+
+  /** Room in the lid's flange chamfer for the strap's knuckle to turn. */
+  strapLidCutLocal() {
+    const a = this.a;
+    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.knuckle_gap;
+    const cyl = alongY(CS.circle(kr + g, SEG).translate([this.uH, this.zH]), -sw - g, sw + g);
+    return cyl.intersect(box(0, -sw - 2, -1, this.uH + kr + 2, sw + 2, this.Hh + 2));
+  }
+
+  /** Under the base flange at a strap: chamfer cut away, groove for the ridge. */
+  strapBaseCutLocal() {
+    const a = this.a, Fw = this.Fw;
+    const hw = a.strap_w / 2 + 0.8;
+    const zc_ = this.z_ceil;
+    const room = box(0, -hw, zc_ - Fw - 1.5, Fw + 1, hw, zc_);
+    const dd = a.detent + 0.1;
+    const groove = poly([[[this.u_rc - 0.6, zc_ - 0.01], [this.u_rc + 0.6, zc_ - 0.01],
+                          [this.u_rc + 0.6 - dd, zc_ + dd], [this.u_rc - 0.6 + dd, zc_ + dd]]]);
+    return room.add(alongY(groove, -hw, hw));
+  }
+
+  /** Swing a local strap open by `deg` (0 closed, 90 folded out flat). */
+  strapPose(m, deg) {
+    return m.translate([-this.uH, 0, -this.zH]).rotate([0, -deg, 0]).translate([this.uH, 0, this.zH]);
+  }
+
+  straps(deg) {
+    return this.latchSites().map(s => this.place(this.strapPose(this.strapLocal(), deg), s));
+  }
+
+  strapLatch() {
+    const sites = this.latchSites();
+    return [union(sites.map(s => this.place(this.strapBaseCutLocal(), s))),
+            union(sites.map(s => this.place(this.strapLidCutLocal(), s))),
+            union(sites.map(s => this.place(this.strapKnucklesLocal(), s)))];
+  }
+
+  // ---- printed hinge rod (pinned mode)
+  /** Printed hinge rod on the y axis, head at -y, clip groove at +y. */
+  pinLocal() {
+    const a = this.a;
+    const r = a.pin_d / 2, y0 = a.hinge_inset, y1 = this.Li - a.hinge_inset, e = a.end_gap;
+    const floor = CS.square([40, 40]).translate([-20, -(r - a.pin_flat)]);
+    const g0 = y1 + e, g1 = y1 + e + a.clip_t + 0.3;          // groove
+    const rod = alongY(CS.circle(r, SEG).intersect(floor), y0 - e, g1 + 1.0);
+    const head = alongY(CS.circle(a.head_r, SEG).intersect(floor), y0 - e - a.head_t, y0 - e);
+    const neck = alongY(CS.circle(r + 1, SEG).subtract(CS.circle(this.neck_r, SEG)), g0, g1);
+    return rod.add(head).subtract(neck);
+  }
+
+  /** Snap clip, drawn in the (x, z) plane at y = 0, opening toward -z. */
+  clipLocal() {
+    const a = this.a;
+    let ring = CS.circle(a.head_r, SEG).subtract(CS.circle(this.neck_r + 0.1, SEG));
+    const mouth = this.neck_r - a.clip_snap;                  // half-width of the opening
+    ring = ring.subtract(CS.square([2 * mouth, a.head_r + 1]).translate([-mouth, -a.head_r - 1]));
+    return ring;
+  }
+
+  /** Rod and clip where they sit in the closed case (base frame). */
+  pinAssembled() {
+    const a = this.a;
+    const clip = alongY(this.clipLocal(), this.Li - a.hinge_inset + a.end_gap + 0.15,
+                        this.Li - a.hinge_inset + a.end_gap + 0.15 + a.clip_t);
+    return this.pinLocal().add(clip).translate([this.ax, 0, 0]);
+  }
+
+  /** Rod lying flat along x, plus two clips (one spare), ready for the bed. */
+  pinPrint() {
+    let rod = this.pinLocal().transform(mat34([[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0]]));   // y -> x
+    rod = rod.translate([0, 0, -rod.boundingBox().min[2]]);
+    const lo = rod.boundingBox().min;
+    rod = rod.translate([-lo[0], -lo[1], 0]);
+    const w = rod.boundingBox().max[1] + 3;
+    let clip = M.extrude(this.clipLocal(), this.a.clip_t);
+    const cb = clip.boundingBox().min;
+    clip = clip.translate([-cb[0], -cb[1], 0]);
+    return union([rod, clip.translate([0, w, 0]), clip.translate([2 * this.a.head_r + 3, w, 0])]);
+  }
+
+  /** All levers laid flat, upside down (ridge and ramp on top). */
+  leversPrint() {
+    const parts = [];
+    for (let i = 0; i < this.latchSites().length; i++) {
+      const m = this.leverLocal().rotate([180, 0, 0]);
+      const lo = m.boundingBox().min;
+      parts.push(m.translate([-lo[0] + i * 18.0, -lo[1], -lo[2]]));
+    }
+    return union(parts);
+  }
+
+  /** Printed TPU ring for the groove: hollow, so it squashes more easily. */
+  gasketTpu() {
+    const d = this.a.cord_d, gm = this.g_mid;
+    const hw = (this.Gw - 0.4) / 2;
+    const ring = slab(this.off(gm + hw).subtract(this.off(gm - hw)), 0, d);
+    const chan = slab(this.off(gm + 0.6).subtract(this.off(gm - 0.6)), 0.8, d - 0.8);
+    return ring.subtract(chan);
+  }
+
+  cordLength() {
+    const gm = this.g_mid, r = this.ri + this.g_mid;
+    return 2 * (this.Wi + this.Li + 4 * gm) - (8 - 2 * Math.PI) * r;
+  }
+
+  // ---- assembly
+  build(mode) {
+    const [base, lid] = this.shells();
+    const [bk, lk] = this.hinge(mode);
+    if (this.sealed && mode === 'inplace') {
+      const [bcut, lcut, sk] = this.strapLatch();
+      return [base.add(bk).subtract(this.groove_cut).subtract(bcut), lid.subtract(lcut).add(lk).add(sk)];
+    }
+    if (this.sealed) {
+      const [bosses, slots, levers] = this.sealedLatch();
+      this.levers = persist(levers);
+      return [base.add(bk).add(bosses).subtract(this.groove_cut), lid.add(lk).subtract(slots)];
+    }
+    const [bl, ll] = this.snapLatch();
+    return [base.add(bk).add(bl), lid.add(lk).add(ll)];
+  }
+
+  /** Rotate the lid open by `deg` about the hinge axis (180 = flat). */
+  openLid(lid, deg) {
+    return lid.translate([-this.ax, 0, 0]).rotate([0, -deg, 0]).translate([this.ax, 0, 0]);
+  }
+
+  books() {
+    const a = this.a;
+    return box(a.clear_xy, a.clear_xy, -this.Di / 2 + a.clear_z / 2,
+               a.clear_xy + a.book_w, a.clear_xy + a.book_h,
+               -this.Di / 2 + a.clear_z / 2 + this.n * (a.book_t + a.per_book) - 0.001);
+  }
+}
+
+// Every Case method that makes geometry runs in its own scope (see scope()).
+for (const name of Object.getOwnPropertyNames(Case.prototype)) {
+  if (['constructor', 'latchSites', 'strapSetup', 'cordLength'].includes(name)) continue;
+  Case.prototype[name] = scoped(Case.prototype[name]);
+}
+
+/** Thin frame with the case's inside footprint: slide a book in to check fit. */
+const fitGauge = scoped(function fitGauge(a) {
+  const Wi = a.book_w + 2 * a.clear_xy, Li = a.book_h + 2 * a.clear_xy;
+  const outer = rrect(-3, -3, Wi + 3, Li + 3, 3);
+  // the roundest inside corner of any case style (the thinnest wall, 1.2 mm)
+  const inner = rrect(0, 0, Wi, Li, Math.max(a.corner_r - 1.2, 0.5));
+  return slab(outer.subtract(inner), 0, 3);
+});
+
+// ---------------------------------------------------------------- output
+
+function toBed(m) {
+  const lo = m.boundingBox().min;
+  return m.translate([-lo[0], -lo[1], -lo[2]]);
+}
+
+/** Binary STL bytes and mesh statistics from a manifold-3d Mesh. Normals are
+ *  computed per face (float32), as most writers do. */
+function meshToStl(mesh, header = 'bookcase.mjs') {
+  const np = mesh.numProp, vp = mesh.vertProperties, tv = mesh.triVerts;
+  const nTri = tv.length / 3;
+  const buf = new ArrayBuffer(84 + 50 * nTri);
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < Math.min(80, header.length); i++) bytes[i] = header.charCodeAt(i) & 0x7f;
+  const dv = new DataView(buf);
+  dv.setUint32(80, nTri, true);
+  let o = 84;
+  let volume6 = 0, area2 = 0;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const nVert = vp.length / np;
+  for (let v = 0; v < nVert; v++) {
+    for (let j = 0; j < 3; j++) {
+      const c = vp[v * np + j];
+      if (c < lo[j]) lo[j] = c;
+      if (c > hi[j]) hi[j] = c;
+    }
+  }
+  for (let t = 0; t < nTri; t++) {
+    const i0 = tv[3 * t] * np, i1 = tv[3 * t + 1] * np, i2 = tv[3 * t + 2] * np;
+    const ax = vp[i0], ay = vp[i0 + 1], az = vp[i0 + 2];
+    const bx = vp[i1], by = vp[i1 + 1], bz = vp[i1 + 2];
+    const cx = vp[i2], cy = vp[i2 + 1], cz = vp[i2 + 2];
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const wx = cx - ax, wy = cy - ay, wz = cz - az;
+    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const len = Math.hypot(nx, ny, nz);
+    area2 += len;
+    volume6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+    if (len > 0) { nx /= len; ny /= len; nz /= len; } else { nx = ny = nz = 0; }
+    dv.setFloat32(o, nx, true); dv.setFloat32(o + 4, ny, true); dv.setFloat32(o + 8, nz, true);
+    dv.setFloat32(o + 12, ax, true); dv.setFloat32(o + 16, ay, true); dv.setFloat32(o + 20, az, true);
+    dv.setFloat32(o + 24, bx, true); dv.setFloat32(o + 28, by, true); dv.setFloat32(o + 32, bz, true);
+    dv.setFloat32(o + 36, cx, true); dv.setFloat32(o + 40, cy, true); dv.setFloat32(o + 44, cz, true);
+    dv.setUint16(o + 48, 0, true);
+    o += 50;
+  }
+  return {
+    stl: bytes,
+    stats: {volume: volume6 / 6, area: area2 / 2, bbox: [lo, hi], numVert: nVert, numTri: nTri},
+  };
+}
+
+/** True if the part's footprint fits a bw x bd bed at some rotation about z
+ *  (whole degrees), with `margin` clear on every side. */
+function fitsBed(m, bw, bd, margin = BED_MARGIN) {
+  return scope(() => {
+    const hull = m.project().hull();
+    for (let deg = 0; deg < 180; deg++) {
+      const b = scope(() => hull.rotate(deg).bounds());
+      if (b.max[0] - b.min[0] <= bw - 2 * margin && b.max[1] - b.min[1] <= bd - 2 * margin) return true;
+    }
+    return false;
+  });
+}
+
+/** The smallest bed in BEDS (by area) the part fits, or null. */
+function smallestBed(m) {
+  const beds = BEDS.slice().sort((p, q) => p[0] * p[1] - q[0] * q[1]);
+  for (const [bw, bd, who] of beds) {
+    if (fitsBed(m, bw, bd)) return [bw, bd, who];
+  }
+  return null;
+}
+
+function bedText(bed) {
+  if (bed === null) return 'fits none of the listed beds (over 420 x 420)';
+  const [bw, bd, who] = bed;
+  return `fits a ${bw} x ${bd} bed or bigger` + (who ? ` (${who})` : '');
+}
+
+/** Geometry checks: parts separate, lid swings 0..180 without hitting the
+ *  base, books fit, levers clear of both halves when closed. */
+function check(c, base, lid, mode, log) {
+  const problems = [];
+  const straps = c.sealed && mode === 'inplace';
+  // Python temporaries are freed where CPython would drop them (see scope())
+  let lidOpen = lid;
+  if (straps) {                                   // straps folded out, as printed
+    const st = c.straps(90), u = union(st);
+    lidOpen = lid.add(u);
+    free(st, u);
+  }
+  if (mode === 'inplace') {
+    const ol = c.openLid(lidOpen, 180), both = base.add(ol);
+    free(ol);
+    const parts = both.decompose();
+    free(both);
+    const want = 2 + (straps ? c.latchSites().length : 0);
+    if (parts.length !== want) problems.push(`open print is ${parts.length} bodies, expected ${want} (parts fused)`);
+  }
+  let swingBase;
+  if (c.sealed) {
+    swingBase = base;
+  } else {
+    const [bl] = c.snapLatch();          // the bump is meant to snap past the tab
+    swingBase = base.subtract(bl);
+  }
+  if (mode === 'pinned') {
+    const pin = c.pinAssembled();
+    const v = tempVol(pin.intersect(base));
+    if (v > 0.01) problems.push(`hinge rod or clip hits the base (${fmtF(tempVol(pin.intersect(base)), 2)} mm3)`);
+    const old = swingBase;
+    swingBase = swingBase.add(pin);
+    if (old !== base) free(old);
+  }
+  let worst = 0.0;
+  for (let deg = 0; deg < 181; deg += 5) {
+    const ol = c.openLid(lidOpen, deg), x = swingBase.intersect(ol);
+    free(ol);
+    worst = Math.max(worst, tempVol(x));
+  }
+  if (worst > 0.5) problems.push(`lid hits base while swinging (overlap ${fmtF(worst, 2)} mm3)`);
+  const bk = c.books();
+  if (tempVol(bk.intersect(base)) > 0.01 || tempVol(bk.intersect(lid)) > 0.01) problems.push('books intersect the case');
+  let msg = `    check: lid swings 0-180 deg clear (worst overlap ${fmtF(worst, 3)} mm3), books fit`;
+  if (straps) {
+    msg += '\n' + checkStraps(c, base, lid, problems);
+  } else if (c.sealed) {
+    // levers are posed for the latched lid, which rides zc above the rim
+    const lidUp = lid.translate([0, 0, c.zc]);
+    const ov = Math.max(...c.levers.map(lv => Math.max(tempVol(lv.intersect(lidUp)), tempVol(lv.intersect(base)))));
+    if (ov > 0.05) problems.push(`a lever hits the case when closed (overlap ${fmtF(ov, 2)} mm3)`);
+    msg += `, levers clear (worst ${fmtF(ov, 3)} mm3)`;
+  }
+  log(msg);
+  return problems;
+}
+
+/** Latch straps: clear of the case when latched; clear of their own lid
+ *  through the whole swing; and the push-down needed while latching. */
+function checkStraps(c, base, lid, problems) {
+  const a = c.a;
+  const zc = c.zc, sq = a.compress * a.cord_d;
+  const closed = c.straps(0);
+  const lidUp = lid.translate([0, 0, zc]);
+  // (s + zc) ^ base: the translated strap is a temporary, freed before evaluation
+  const tv = (s, other) => { const t = s.translate([0, 0, zc]), x = t.intersect(other); free(t); return tempVol(x); };
+  const ov = Math.max(...closed.map(s => Math.max(tv(s, base), tv(s, lidUp))));
+  if (ov > 0.05) problems.push(`a latch strap hits the case when latched (overlap ${fmtF(ov, 2)} mm3)`);
+  let sw = 0.0;
+  for (let deg = 0; deg < 91; deg += 5) {
+    const st = c.straps(deg);
+    sw = Math.max(sw, Math.max(...st.map(s => tempVol(s.intersect(lid)))));
+    free(st);
+  }
+  if (sw > 0.05) problems.push(`a latch strap hits the lid while swinging (overlap ${fmtF(sw, 2)} mm3)`);
+  // push-down profile at the first (front) strap, on a crop of the base
+  const site = c.latchSites()[0];
+  const [x, y] = site;
+  const cb = box(x - 2, y - 20, -c.Hh, x + 20, y + 20, c.Hh);
+  const crop = base.intersect(cb);
+  free(cb);
+  const local = c.strapLocal();
+  const rest = zc + sq;
+  const push = [];
+  let free_ = null;
+  const hits = (sm, dz) => { const t = sm.translate([0, 0, dz]), xx = t.intersect(crop); free(t); return tempVol(xx); };
+  let sm = null;
+  for (let deg = 0; deg < 41; deg++) {
+    const pose = c.strapPose(local, deg);
+    const smNew = c.place(pose, site);
+    free(pose);
+    if (sm) free(sm);
+    sm = smNew;
+    let lo = zc - 0.6, hi = rest, p;
+    if (hits(sm, hi) < 0.005) {
+      p = 0.0;
+    } else {
+      for (let i = 0; i < 16; i++) {
+        const mid = (lo + hi) / 2;
+        if (hits(sm, mid) < 0.005) lo = mid;
+        else hi = mid;
+      }
+      p = rest - lo;
+    }
+    push.push(p);
+    if (p === 0.0 && free_ === null) free_ = deg;
+  }
+  const peak = Math.max(...push);
+  if (Math.abs(push[0] - sq) > 0.08) {
+    problems.push(`latched strap squeezes the gasket ${fmtF(push[0], 2)} mm, designed ${fmtF(sq, 2)} mm`);
+  }
+  if (peak > sq + a.detent + 0.15) {
+    problems.push(`latching needs the lid pressed ${fmtF(peak, 2)} mm, more than squeeze + click`);
+  }
+  if (free_ === null) problems.push('latch strap never clears the base rim within 40 degrees');
+  return `           straps: clear latched (${fmtF(ov, 3)} mm3) and swinging (${fmtF(sw, 3)} mm3); hook clears the rim `
+    + `from ${pyStr(free_)} deg open; pressing needed ${fmtF(push[0], 2)} mm latched, peak ${fmtF(peak, 2)} mm at the click`;
+}
+
+/**
+ * Generate every file for the counts and modes in `params` (from defaults()),
+ * as bookcase.py generate() does with a single output folder.
+ *
+ * @param {Object} wasm   initialised manifold-3d module (after wasm.setup())
+ * @param {Object} params from defaults(); check validate(params) first
+ * @param {Object} [opts]
+ * @param {(line: string) => void} [opts.log]   called with each log line as it is made
+ * @param {boolean} [opts.check=true]           run the swing / fit / latch checks (the slow part)
+ * @param {(p: {done: number, total: number, stage: string, books: ?number, mode: ?string}) => void} [opts.onProgress]
+ * @returns {{files: Array<{name: string, mode: string, variant: string, books: ?number, part: string,
+ *            size: number[], bed: ?{w: number, d: number, printer: string}, fits_your_bed: ?boolean,
+ *            material: string, grams_solid: number, stats: Object, stl: Uint8Array}>,
+ *            problems: string[], log: string[], failed: boolean}}
+ */
+export function generate(wasm, params, {log: logFn = null, check: doCheck = true, onProgress = null} = {}) {
+  if (!wasm || !wasm.Manifold || !wasm.CrossSection) throw new TypeError('generate: pass the initialised manifold-3d module');
+  const errs = validate(params);
+  if (errs.length) throw new RangeError('generate: invalid parameters: ' + errs.join('; '));
+  if (arenas.length) throw new Error('generate: already running');
+  installTracking(wasm);
+  CS = wasm.CrossSection; M = wasm.Manifold;
+  const a = params;
+  const lines = [];
+  const log = line => { lines.push(line); if (logFn) logFn(line); };
+  const counts = a.counts.slice();
+  const modes = a.mode === 'both' ? ['inplace', 'pinned'] : [a.mode];
+  const v = variantName(a);
+  const files = [], written = new Set(), problems = [];
+  const total = 1 + counts.length * modes.length;
+  let done = 0;
+  const progress = (stage, books = null, mode = null) => {
+    if (onProgress) onProgress({done, total, stage, books, mode});
+  };
+
+  function put(m, mode, fname, n, part, alreadyOnBed = false) {
+    if (written.has(fname)) return null;            // parts shared by every count go out once
+    return scope(() => {
+      const mb = alreadyOnBed ? m : toBed(m);
+      const {stl, stats} = meshToStl(mb.getMesh(), `bookcase.mjs ${fname}`);
+      written.add(fname);
+      const bed = smallestBed(mb);
+      const ext = [0, 1, 2].map(j => stats.bbox[1][j] - stats.bbox[0][j]);
+      const rec = {
+        name: fname, variant: v, mode, books: n, part,
+        size: ext.map(e => pyRound(e, 1)),
+        bed: bed && {w: bed[0], d: bed[1], printer: bed[2]},
+        material: part === 'gasket-tpu' ? 'TPU' : a.material.toUpperCase(),
+        grams_solid: pyRound(stats.volume / 1000 * (part === 'gasket-tpu' ? 1.21 : a.density)),
+        fits_your_bed: a.bed ? fitsBed(mb, a.bed[0], a.bed[1]) : null,
+        stats, stl,
+      };
+      rec._bed = bed;
+      files.push(rec);
+      return rec;
+    });
+  }
+
+  arenas.push(new Set());           // the outer arena: freed in finally, whatever happens
+  try {
+    log(`book ${fmtF(a.book_w, 2)} x ${fmtF(a.book_h, 2)} x ${fmtF(a.book_t, 2)} mm, ${v}, ${a.material.toUpperCase()}`);
+    progress('fit-gauge');
+    const gname = `${a.name}-fit-gauge.stl`;
+    const g = scope(() => put(fitGauge(a), 'shared', gname, null, 'fit-gauge'));
+    if (g) log(`  fit gauge -> ${gname} (${fmtF(g.size[0], 0)} x ${fmtF(g.size[1], 0)} mm)`);
+    done++;
+
+    for (const n of counts) {
+      for (const mode of modes) {
+        scope(() => {                       // root scope: frees everything the case made
+          progress('build', n, mode);
+          const c = new Case(a, n, mode);
+          let [base, lid] = c.build(mode);
+          const tag = `${a.name}-${n}book-${v}`;
+          const B = c.back;
+          log(`  ${n} book(s), ${v}, ${mode === 'inplace' ? 'one piece, print in place' : 'two piece'}: `
+              + `inside ${fmtF(c.Wi, 1)} x ${fmtF(c.Li, 1)} x ${fmtF(c.Di, 1)} mm, `
+              + `closed outside ${fmtF(c.Wi + 2 * B, 1)} x ${fmtF(c.Li + 2 * B, 1)} x ${fmtF(2 * c.Hh, 1)} mm (rim)`);
+          if (doCheck) {
+            progress('check', n, mode);
+            const probs = scope(() => check(c, base, lid, mode, log));
+            for (const pr of probs) log(`    PROBLEM: ${pr}`);
+            problems.push(...probs);
+          }
+          progress('export', n, mode);
+          const out = [];
+          if (mode === 'inplace') {
+            // Python temporaries are freed where CPython would drop them (see scope())
+            if (c.sealed) {
+              const st = c.straps(90), u = union(st), lid2 = lid.add(u);
+              free(st, u, lid);
+              lid = lid2;
+            }
+            const ol = c.openLid(lid, 180), open = base.add(ol);
+            free(ol);
+            out.push(put(open, mode, `${tag}-inplace.stl`, n, 'inplace'));
+            free(open);
+          } else {
+            out.push(put(base, mode, `${tag}-base.stl`, n, 'base'));
+            out.push(put(lid.rotate([0, 180, 0]), mode, `${tag}-lid.stl`, n, 'lid'));
+            if (!written.has(`${a.name}-${v}-hinge-pin.stl`)) {
+              out.push(put(c.pinPrint(), mode, `${a.name}-${v}-hinge-pin.stl`, null, 'hinge-pin'));
+            }
+            if (c.sealed && !written.has(`${a.name}-${v}-levers.stl`)) {
+              out.push(put(c.leversPrint(), mode, `${a.name}-${v}-levers.stl`, null, 'levers'));
+            }
+          }
+          if (c.sealed && a.gasket === 'tpu' && !written.has(`${a.name}-${v}-gasket-tpu.stl`)) {
+            out.push(put(c.gasketTpu(), mode, `${a.name}-${v}-gasket-tpu.stl`, null, 'gasket-tpu', true));
+          }
+          for (const r of out.filter(Boolean)) {
+            log(`    -> ${r.name}  ${fmtF(r.size[0], 0)} x ${fmtF(r.size[1], 0)} x ${fmtF(r.size[2], 0)} mm, `
+                + `~${r.grams_solid} g ${r.material} if solid; ${bedText(r._bed)}`);
+            if (r.fits_your_bed === false) {
+              const hint = mode === 'inplace' ? ' (use --mode pinned: base and lid print separately)' : '';
+              log(`    NOTE: ${r.name} does not fit your ${fmtG(a.bed[0])} x ${fmtG(a.bed[1])} bed${hint}`);
+            }
+          }
+          if (mode === 'pinned' && c.sealed) log(`       ${c.latchSites().length} x M3x10 pan-head screws for the levers`);
+          if (c.sealed && a.gasket === 'cord' && n === counts[0] && mode === modes[0]) {
+            log(`       gasket: ${fmtG(a.cord_d)} mm silicone cord, ${fmtF(c.cordLength(), 0)} mm `
+                + `(${fmtF(c.cordLength() / 304.8, 2)} ft) per case`);
+          }
+          done++;
+          progress('done', n, mode);
+        }, true);
+      }
+    }
+  } finally {
+    freeArena(arenas.pop());
+    CS = null; M = null;
+  }
+  for (const f of files) delete f._bed;
+  return {files, problems, log: lines, failed: problems.length > 0};
+}
+
+/** For tests and debugging only: run fn({Case, fitGauge, alongY, slab, ...})
+ *  with the kernel set and every WASM object it makes freed afterwards. fn
+ *  should return plain data. Not part of the stable API. */
+export function _withInternals(wasm, fn) {
+  installTracking(wasm);
+  CS = wasm.CrossSection; M = wasm.Manifold;
+  try {
+    return scope(() => fn({Case, fitGauge, alongY, alongX, slab, box, rrect, teardrop, union, toBed, smallestBed, fitsBed, meshToStl}));
+  } finally {
+    if (arenas.length === 0) { CS = null; M = null; }
+  }
+}
