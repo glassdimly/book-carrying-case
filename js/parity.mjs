@@ -42,6 +42,9 @@ SETS.push({id: 'odd-110x178x12-n3-pla', args: ['--width', '110', '--height', '17
   '--mode', 'both', '--material', 'pla', '--name', 'odd-a']});
 SETS.push({id: 'odd-216x279x30-n2-sealed-cord-bed220', args: ['--width', '216', '--height', '279', '--thickness', '30',
   '--counts', '2', '--mode', 'both', '--sealed', '--bed', '220x220', '--name', 'odd-b']});
+// too narrow for end tabs: the plain case gets the front tab only
+SETS.push({id: 'odd-20x60x8-narrow', args: ['--width', '20', '--height', '60', '--thickness', '8', '--counts', '1',
+  '--mode', 'both', '--name', 'odd-c']});
 // in range for validate(), and (all but the first) bad enough that the checks
 // report problems, so the problem messages themselves are compared
 const PROBLEMS = {

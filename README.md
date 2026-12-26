@@ -37,8 +37,14 @@ size. You give it one book's width, height and thickness, and it writes an STL
 for each count you ask for.
 
 - The books lie flat in a stack. The hinge runs along one long side. The
-  default closure is a snap latch in the middle of the other long side;
-  `--sealed` swaps it for a gasket and four locking latches (see below).
+  default closure is three snap latches: one in the middle of the other long
+  side and one in the middle of each end. Each is a springy tab on the lid
+  with a window that clicks over a bump on the base; press the tabs outward
+  to open. The end tabs' finger pull is 0.8 mm (`--end-tab-pull`), not the
+  front's 1.5 mm, because it adds to the case's length: that keeps the
+  Thinspace halves on a 220 mm bed. A book too narrow for a tab between the
+  end wall's rounded corners gets the front tab only.
+  `--sealed` swaps them for a gasket and four locking latches (see below).
 - The case splits at half its height, so base and lid are the same height.
   Each half prints on its back, outer face on the bed. **No supports are
   needed**: every overhang is 45 degrees or less.
@@ -260,9 +266,10 @@ For the plain (unsealed) case, `--light` gives 1.6 mm walls and 1.2 mm
 panels. The lap lip and the notch it fits into share the wall, so a thinner
 wall would leave the lid only 0.55 mm thick beside the notch. A 0.4 mm band
 round the outside of the lid at the seam (45° chamfer, no supports) keeps it
-at 0.95 mm, as with 2.4 mm walls, and the snap tab sits 0.4 mm further out
+at 0.95 mm, as with 2.4 mm walls, and the snap tabs sit 0.4 mm further out
 to clear it. Sliced the same way: 1 book 191 g standard, 144 g light; 5 books
-403 g standard, 284 g light (`thinspace-Nbook-plain-light-inplace.stl`).
+403 g standard, 284 g light (`thinspace-Nbook-plain-light-inplace.stl`),
+measured before the end tabs were added; they add about 2.5 g.
 
 ## Thinspace set (`thinspace/`)
 
@@ -271,15 +278,15 @@ listing and the cover file's spine width).
 
 | Books | Inside (mm) | Closed outside (mm) | In-place footprint × height |
 |---|---|---|---|
-| 1 | 134.9 × 204.8 × 26.2 | 139.8 × 209.6 × 29.4 | 297 × 210 × 24 |
-| 2 | 134.9 × 204.8 × 51.5 | 139.8 × 209.6 × 54.7 | 297 × 210 × 37 |
-| 3 | 134.9 × 204.8 × 76.7 | 139.8 × 209.6 × 79.9 | 297 × 210 × 50 |
-| 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 105.2 | 297 × 210 × 62 |
-| 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 130.4 | 297 × 210 × 75 |
+| 1 | 134.9 × 204.8 × 26.2 | 139.8 × 209.6 × 29.4 | 297 × 216 × 24 |
+| 2 | 134.9 × 204.8 × 51.5 | 139.8 × 209.6 × 54.7 | 297 × 216 × 37 |
+| 3 | 134.9 × 204.8 × 76.7 | 139.8 × 209.6 × 79.9 | 297 × 216 × 50 |
+| 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 105.2 | 297 × 216 × 62 |
+| 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 130.4 | 297 × 216 × 75 |
 
-Plain in-place cases are about 297 × 210 mm, so they need a bed over 300 mm
+Plain in-place cases are about 297 × 216 mm, so they need a bed over 300 mm
 (the light ones, 294 mm, just fit a 300 × 300 bed). The two-piece halves are
-about 155 × 210 mm and fit a 220 × 220 bed (Ender 3).
+about 155 × 216 mm with the end tabs and fit a 220 × 220 bed (Ender 3).
 
 Sealed cases are 146.9 × 216.8 mm at the rim. With the knuckles and the
 lever bosses on the ends, the two-piece base needs 167 × 234 mm: that fits a

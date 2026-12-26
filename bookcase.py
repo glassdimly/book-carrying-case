@@ -18,7 +18,8 @@ Hinge styles (--mode):
            the clip stop it sliding out either way.
 
 Closures:
-  default  one snap tab in the middle of the front. Light, quick, not sealed.
+  default  three snap tabs: the middle of the front and of each end. Light,
+           quick, not sealed.
   --sealed splash-proof: a silicone cord (or printed TPU) gasket in a groove
            round the rim and a tongue on the lid that presses into it. Four
            latches (two front, one each end) pull the lid down onto the
@@ -245,35 +246,56 @@ class Case:
         return base_k, lid_k
 
     # ---- snap latch (unsealed)
-    def snap_latch(self):
-        """Lid: a springy tab hanging over the front wall with a window in it.
-        Base: a wedge bump that snaps into the window."""
-        a = self.a
-        Wi, Li, Hh, w = self.Wi, self.Li, self.Hh, a.wall
-        face = Wi + w
+    def snap_sites(self):
+        """(x, y, outward normal angle, finger-pull size) of each snap tab, on
+        the wall's outer face: the middle of the front and of each end. The
+        end tabs' pull is smaller because it adds to the case's length. A book
+        too narrow for a tab between the end wall's rounded corners gets the
+        front tab only."""
+        a, w, Wi, Li = self.a, self.a.wall, self.Wi, self.Li
+        sites = [(Wi + w, Li / 2, 0, 1.5)]
+        if Wi - 2 * self.ri >= a.tab_w:
+            sites += [(Wi / 2, Li + w, 90, a.end_tab_pull), (Wi / 2, -w, -90, a.end_tab_pull)]
+        return sites
+
+    def snap_local(self, pull):
+        """One snap latch in a local frame: the wall's outer face is x = 0,
+        the tab is centred on y = 0. Lid: a springy tab hanging over the wall
+        with a window in it, and a finger pull on its tip. Base: a wedge bump
+        that snaps into the window."""
+        a, Hh = self.a, self.Hh
         tg, tt, tw, ww = a.tab_gap + self.band, a.tab_t, a.tab_w, a.tab_window_w   # tab clears the seam band
         c0, wh, bh = 2.0, 3.6, 4.0                      # solid, window, bar heights
         z_bot = -(c0 + wh + bh)
         z_top = min(Hh, a.tab_flex + c0 + wh)           # tab root (top of the tab)
-        yc = Li / 2
-        x0, x1 = face + tg, face + tg + tt
+        x0, x1 = tg, tg + tt
 
-        tab = box(x0, yc - tw / 2, z_bot, x1, yc + tw / 2, z_top)
-        tab = tab - box(x0 - 1, yc - ww / 2, -c0 - wh, x1 + 1, yc + ww / 2, -c0)
-        lip = CrossSection.hull_points([(x1 - 0.01, z_bot), (x1 + 1.5, z_bot), (x1 - 0.01, z_bot + 1.5)])
-        tab = tab + along_y(lip, yc - tw / 2, yc + tw / 2)
-        root = box(face - 0.6, yc - tw / 2, z_top - 3, x1, yc + tw / 2, z_top)
-        gus = CrossSection.hull_points([(face - 0.6, z_top), (x1, z_top), (face - 0.6, z_top + (x1 - face + 0.6))])
-        root = root + along_y(gus, yc - tw / 2, yc + tw / 2)
-        root = root ^ box(face - 1, -1, -Hh, x1 + 1, Li + 1, Hh)
+        tab = box(x0, -tw / 2, z_bot, x1, tw / 2, z_top)
+        tab = tab - box(x0 - 1, -ww / 2, -c0 - wh, x1 + 1, ww / 2, -c0)
+        if pull > 0:
+            lip = CrossSection.hull_points([(x1 - 0.01, z_bot), (x1 + pull, z_bot), (x1 - 0.01, z_bot + pull)])
+            tab = tab + along_y(lip, -tw / 2, tw / 2)
+        root = box(-0.6, -tw / 2, z_top - 3, x1, tw / 2, z_top)
+        gus = CrossSection.hull_points([(-0.6, z_top), (x1, z_top), (-0.6, z_top + (x1 + 0.6))])
+        root = root + along_y(gus, -tw / 2, tw / 2)
+        root = root ^ box(-1, -tw, -Hh, x1 + 1, tw, Hh)
         lid_latch = tab + root
 
         bp, bw = tg + a.engage, ww - 1.0
         zb = -c0 - wh + 0.3
-        bump = CrossSection.hull_points([(face - 0.6, zb), (face + bp, zb), (face + bp, zb + 0.4),
-                                         (face - 0.6, zb + 0.4 + (bp + 0.6) * 2.0)])
-        base_latch = along_y(bump, yc - bw / 2, yc + bw / 2)
+        bump = CrossSection.hull_points([(-0.6, zb), (bp, zb), (bp, zb + 0.4),
+                                         (-0.6, zb + 0.4 + (bp + 0.6) * 2.0)])
+        base_latch = along_y(bump, -bw / 2, bw / 2)
         return base_latch, lid_latch
+
+    def snap_latch(self):
+        """Snap latches on the front and both ends: (base bumps, lid tabs)."""
+        bumps, tabs = [], []
+        for x, y, ang, pull in self.snap_sites():
+            b, t = self.snap_local(pull)
+            bumps.append(self.place(b, (x, y, ang)))
+            tabs.append(self.place(t, (x, y, ang)))
+        return union(bumps), union(tabs)
 
     # ---- turn-lock levers (sealed)
     def latch_sites(self):
@@ -750,6 +772,9 @@ def parse_args(argv=None):
     g.add_argument("--tab-gap", dest="tab_gap", type=float, default=0.4, help="gap between tab and wall")
     g.add_argument("--tab-flex", dest="tab_flex", type=float, default=16.0, help="springy length of the tab above the seam (max)")
     g.add_argument("--engage", type=float, default=1.0, help="how far the bump reaches into the window")
+    g.add_argument("--end-tab-pull", dest="end_tab_pull", type=float, default=0.8,
+                   help="finger pull on the end tabs' tips (the front tab's is 1.5); "
+                        "small because it adds to the case's length")
     g = p.add_argument_group("sealed (mm)")
     g.add_argument("--cord-d", dest="cord_d", type=float, default=2.62, help="gasket cord diameter (0.103 in = 2.62 mm)")
     g.add_argument("--compress", type=float, default=0.20, help="gasket squeeze when latched, fraction of cord diameter")

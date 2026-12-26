@@ -72,7 +72,7 @@ const OPTION_DEFAULTS = Object.freeze({
   pin_clear: null, roof: 0.6, pin_r_base: 2.65, pin_r_lid: 2.85, pin_flat: 0.4,
   head_r: 5.0, head_t: 2.0, clip_t: 1.6, clip_snap: 0.25, end_gap: 0.3,
   // snap latch, unsealed
-  tab_t: 1.8, tab_w: 24.0, tab_window_w: 16.0, tab_gap: 0.4, tab_flex: 16.0, engage: 1.0,
+  tab_t: 1.8, tab_w: 24.0, tab_window_w: 16.0, tab_gap: 0.4, tab_flex: 16.0, engage: 1.0, end_tab_pull: 0.8,
   // sealed
   cord_d: 2.62, compress: 0.20, groove_w_factor: 1.3, tongue_h: 1.5, tongue_clear: 0.4,
   flange: null, flange_h: 4.8, flange_h_lid: 5.5, lever_t: 4.0, lever_len: 20.0,
@@ -134,7 +134,7 @@ export const LIMITS = Object.freeze({
   pin_flat: [0, 1.0], head_r: [2.5, 12.0], head_t: [1.0, 5.0], clip_t: [0.8, 4.0], clip_snap: [0, 0.6],
   end_gap: [0.1, 1.0],
   tab_t: [1.0, 4.0], tab_w: [8, 60], tab_window_w: [4, 56], tab_gap: [0.1, 2.0], tab_flex: [6, 40],
-  engage: [0.3, 3.0],
+  engage: [0.3, 3.0], end_tab_pull: [0, 3.0],
   cord_d: [1.0, 6.0], compress: [0.05, 0.4], groove_w_factor: [1.05, 2.0], tongue_h: [0.5, 4.0],
   tongue_clear: [0.1, 1.0], flange: [2.0, 15.0], flange_h: [2.0, 15.0], flange_h_lid: [2.0, 15.0],
   lever_t: [2.0, 8.0], lever_len: [10, 40], detent: [0.1, 1.0], screw_pilot_r: [0.8, 2.5],
@@ -648,35 +648,60 @@ class Case {
   }
 
   // ---- snap latch (unsealed)
-  /** Lid: a springy tab hanging over the front wall with a window in it.
-   *  Base: a wedge bump that snaps into the window. */
-  snapLatch() {
-    const a = this.a;
-    const Wi = this.Wi, Li = this.Li, Hh = this.Hh, w = a.wall;
-    const face = Wi + w;
+  /** (x, y, outward normal angle, finger-pull size) of each snap tab, on the
+   *  wall's outer face: the middle of the front and of each end. The end tabs'
+   *  pull is smaller because it adds to the case's length. A book too narrow
+   *  for a tab between the end wall's rounded corners gets the front tab only. */
+  snapSites() {
+    const a = this.a, w = a.wall, Wi = this.Wi, Li = this.Li;
+    const sites = [[Wi + w, Li / 2, 0, 1.5]];
+    if (Wi - 2 * this.ri >= a.tab_w) {
+      sites.push([Wi / 2, Li + w, 90, a.end_tab_pull], [Wi / 2, -w, -90, a.end_tab_pull]);
+    }
+    return sites;
+  }
+
+  /** One snap latch in a local frame: the wall's outer face is x = 0, the tab
+   *  is centred on y = 0. Lid: a springy tab hanging over the wall with a
+   *  window in it, and a finger pull on its tip. Base: a wedge bump that snaps
+   *  into the window. */
+  snapLocal(pull) {
+    const a = this.a, Hh = this.Hh;
     const tg = a.tab_gap + this.band, tt = a.tab_t, tw = a.tab_w, ww = a.tab_window_w;  // tab clears the seam band
     const c0 = 2.0, wh = 3.6, bh = 4.0;                 // solid, window, bar heights
     const z_bot = -(c0 + wh + bh);
     const z_top = Math.min(Hh, a.tab_flex + c0 + wh);   // tab root (top of the tab)
-    const yc = Li / 2;
-    const x0 = face + tg, x1 = face + tg + tt;
+    const x0 = tg, x1 = tg + tt;
 
-    let tab = box(x0, yc - tw / 2, z_bot, x1, yc + tw / 2, z_top);
-    tab = tab.subtract(box(x0 - 1, yc - ww / 2, -c0 - wh, x1 + 1, yc + ww / 2, -c0));
-    const lip = hullPoints([[x1 - 0.01, z_bot], [x1 + 1.5, z_bot], [x1 - 0.01, z_bot + 1.5]]);
-    tab = tab.add(alongY(lip, yc - tw / 2, yc + tw / 2));
-    let root = box(face - 0.6, yc - tw / 2, z_top - 3, x1, yc + tw / 2, z_top);
-    const gus = hullPoints([[face - 0.6, z_top], [x1, z_top], [face - 0.6, z_top + (x1 - face + 0.6)]]);
-    root = root.add(alongY(gus, yc - tw / 2, yc + tw / 2));
-    root = root.intersect(box(face - 1, -1, -Hh, x1 + 1, Li + 1, Hh));
+    let tab = box(x0, -tw / 2, z_bot, x1, tw / 2, z_top);
+    tab = tab.subtract(box(x0 - 1, -ww / 2, -c0 - wh, x1 + 1, ww / 2, -c0));
+    if (pull > 0) {
+      const lip = hullPoints([[x1 - 0.01, z_bot], [x1 + pull, z_bot], [x1 - 0.01, z_bot + pull]]);
+      tab = tab.add(alongY(lip, -tw / 2, tw / 2));
+    }
+    let root = box(-0.6, -tw / 2, z_top - 3, x1, tw / 2, z_top);
+    const gus = hullPoints([[-0.6, z_top], [x1, z_top], [-0.6, z_top + (x1 + 0.6)]]);
+    root = root.add(alongY(gus, -tw / 2, tw / 2));
+    root = root.intersect(box(-1, -tw, -Hh, x1 + 1, tw, Hh));
     const lid_latch = tab.add(root);
 
     const bp = tg + a.engage, bw = ww - 1.0;
     const zb = -c0 - wh + 0.3;
-    const bump = hullPoints([[face - 0.6, zb], [face + bp, zb], [face + bp, zb + 0.4],
-                             [face - 0.6, zb + 0.4 + (bp + 0.6) * 2.0]]);
-    const base_latch = alongY(bump, yc - bw / 2, yc + bw / 2);
+    const bump = hullPoints([[-0.6, zb], [bp, zb], [bp, zb + 0.4],
+                             [-0.6, zb + 0.4 + (bp + 0.6) * 2.0]]);
+    const base_latch = alongY(bump, -bw / 2, bw / 2);
     return [base_latch, lid_latch];
+  }
+
+  /** Snap latches on the front and both ends: [base bumps, lid tabs]. */
+  snapLatch() {
+    const bumps = [], tabs = [];
+    for (const [x, y, ang, pull] of this.snapSites()) {
+      const [b, t] = this.snapLocal(pull);
+      bumps.push(this.place(b, [x, y, ang]));
+      tabs.push(this.place(t, [x, y, ang]));
+    }
+    return [union(bumps), union(tabs)];
   }
 
   // ---- turn-lock levers (sealed)
@@ -955,7 +980,7 @@ class Case {
 
 // Every Case method that makes geometry runs in its own scope (see scope()).
 for (const name of Object.getOwnPropertyNames(Case.prototype)) {
-  if (['constructor', 'latchSites', 'strapSetup', 'cordLength'].includes(name)) continue;
+  if (['constructor', 'latchSites', 'snapSites', 'strapSetup', 'cordLength'].includes(name)) continue;
   Case.prototype[name] = scoped(Case.prototype[name]);
 }
 

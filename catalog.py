@@ -32,8 +32,8 @@ import zipfile
 import bookcase
 
 STYLES = [  # (folder, extra bookcase.py args, one-line description)
-    ("plain", [], "snap latch, not sealed"),
-    ("plain-light", ["--light"], "snap latch, thinner walls and panels"),
+    ("plain", [], "three snap latches (front and both ends), not sealed"),
+    ("plain-light", ["--light"], "plain, thinner walls and panels"),
     ("sealed", ["--sealed", "--gasket", "tpu"], "gasket and four locking latches, splash-proof"),
     ("sealed-light", ["--sealed", "--gasket", "tpu", "--light"], "sealed, thinner walls and panels"),
 ]
@@ -86,7 +86,8 @@ def start_here(name, book, records, coupon):
           "   - About 300 x 300 mm or bigger: `print-in-place-big-bed/` is one print that comes off",
           "     the bed already hinged. Nothing to assemble.",
           "   - Each file's smallest bed is in the tables below. Bambu A1/P1S/X1 beds are 256 x 256.",
-          "2. **Plain or sealed?** Plain has a snap latch: quick, light, keeps dust out. Sealed has a",
+          "2. **Plain or sealed?** Plain has three snap latches, on the front and both ends: quick,",
+          "   light, keeps dust out. Press each tab outward to open. Sealed has a",
           "   gasket and four locking latches that won't shake open: splash-proof, heavier.",
           "3. **Regular or light?** Light has thinner walls and panels, same outside size, same",
           "   hinge and latches. The panels flex more when the case is empty.",
