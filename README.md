@@ -101,6 +101,25 @@ it with `python explainer/inplace_guide.py`).
     stiffness, so water-test it. Needs a book at least 86 mm tall.
   - `--straps auto` (default): four, or three if only the three-strap print
     fits `--bed`. Worked out from each case's real size, never a table.
+  - `--twist`: **twist-on straps** instead, four of them, in a file of their
+    own (`…-straps.stl`). Built-in straps hang from the lid's top edge, so
+    they are as long as the case half is deep, and folded out to print they
+    make a deep lid huge (five Thinspace books: 233 × 366 mm). A twist-on
+    strap hangs from a bar on the lid just above the rim, so it is about
+    29 mm long whatever the depth, and the lid stays 162 × 225 mm from one
+    book to five (a 250 × 210 bed).
+    The bar is 4 mm round with vertical flats 2.8 mm apart (`--twist-bar-d`,
+    `--twist-flat`), pointed toward the lid's top so it bridges between its
+    lugs as the lid prints upside down. The strap's end is a round hook with
+    a 3.4 mm slot that faces the lid wall when latched. To fit one, hold it
+    straight out from the lid (the slot then faces down), drop the slot over
+    the bar's narrow side, and swing it down. From latched to 60 degrees open
+    the bar is at least 3.85 mm across the slot, so it can't come off; it
+    passes only from 77 degrees to straight out. Nothing bends, so it doesn't
+    wear. The strap prints on its side, so each layer draws the hook, slot
+    and click ridge exactly and the strap's pull runs along its layers. It
+    hangs with 0.3 mm of play (`--twist-clear`), against 0.75 mm for the
+    built-in strap's stubs. The hook, ramp, click and catch are the same.
 
   Until 2026-12-26 the two-piece version used turn-lock levers on M3
   screws instead. Their screw bosses on the ends made the Thinspace base
@@ -267,7 +286,8 @@ divided by the number of books.
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
 | sealed: strap too loose / too stiff to click | change `--strap-detent` (0.5); the notch it drops into is `--strap-catch` (1.0) |
-| sealed, three straps: leaks at the ends | use `--straps 4` (the lid needs a bigger bed) |
+| sealed, three straps: leaks at the ends | use `--straps 4` (the lid needs a bigger bed), or `--twist` |
+| twist-on strap won't go over the bar, or is loose on it | raise or lower `--twist-clear` (0.3) |
 | sealed: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.5 PETG, 0.4 PLA) |
 | hinge tears the wall when forced | keep the ribs (`--rib-t` 2.4); free a fused hinge with a little rocking, not one hard twist |
 | hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |

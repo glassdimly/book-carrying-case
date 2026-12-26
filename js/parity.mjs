@@ -48,6 +48,11 @@ SETS.push({id: 'thinspace-sealed-light-auto-bed250x210', args: [...THIN, '--coun
   '--bed', '250x210']});
 SETS.push({id: 'short-sealed-3straps', args: ['--width', '60', '--height', '100', '--thickness', '15', '--counts', '1',
   '--mode', 'both', '--sealed', '--straps', '3', '--name', 'short-3']});
+// twist-on straps: Thinspace 1 and 5 books (low knuckles on a deep lid),
+// and a small odd book with light walls and strap loops
+SETS.push({id: 'thinspace-sealed-twist', args: [...THIN, '--counts', '1,5', '--mode', 'both', '--sealed', '--twist']});
+SETS.push({id: 'odd-sealed-twist-light-carry', args: ['--width', '90', '--height', '140', '--thickness', '18', '--counts', '2',
+  '--mode', 'both', '--sealed', '--twist', '--light', '--carry', '--name', 'odd-t']});
 // strap loops: Thinspace plain and sealed, both modes
 SETS.push({id: 'thinspace-carry', args: [...THIN, '--counts', '1,3', '--mode', 'both', '--carry']});
 SETS.push({id: 'thinspace-sealed-light-carry', args: [...THIN, '--counts', '2', '--mode', 'both', '--carry', '--sealed',
@@ -76,7 +81,7 @@ SETS.push({id: 'thinspace-inches-plain-inplace', args: ['--width', '5.25', '--he
 /** bookcase.py CLI args -> defaults() input (the same names as argparse dests). */
 function argsToParams(args) {
   const p = {};
-  const flags = new Set(['--sealed', '--light', '--carry']);
+  const flags = new Set(['--sealed', '--light', '--carry', '--twist']);
   for (let i = 0; i < args.length; i++) {
     const k = args[i];
     if (flags.has(k)) { p[k.slice(2)] = true; continue; }

@@ -34,6 +34,14 @@ Closures:
                        but the middle of each end is held only by the lid's
                        stiffness, so water-test it.
            --straps auto (default) four, or three if only that fits --bed.
+           --twist     twist-on straps instead: four short straps that print on
+                       their own, on their sides, and hang from a bar on the
+                       lid just above the rim, so the lid stays the size of
+                       the base however deep the case. The bar has flats and
+                       the strap's end is a hook with a slot: hold the strap
+                       straight out, drop the slot over the bar, swing it
+                       down. It can't come off until it is straight out
+                       again. Nothing flexes.
 
 Example (Thinspace by Jeremiah John, 5.25 x 8 in, 0.97 in thick):
   python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \\
@@ -112,7 +120,8 @@ def union(parts):
 class Case:
     def __init__(self, a, n, mode="pinned", straps=4):
         self.a, self.n, self.mode = a, n, mode
-        self.n_straps = straps if a.sealed else 0        # sealed: latch straps, 4 or 3
+        self.twist = a.sealed and a.twist                # twist-on straps, printed on their own
+        self.n_straps = (4 if self.twist else straps) if a.sealed else 0   # sealed: latch straps, 4 or 3
         w, f = a.wall, a.floor
         # interior: x across the book's width, y along its height, z = stack
         self.Wi = a.book_w + 2 * a.clear_xy
@@ -367,7 +376,10 @@ class Case:
         # the strap plate clears both flanges by at least 0.4 mm; the knuckle's
         # top is flush with the lid's top
         self.uH = max(kr + a.strap_wall_gap, Fw + 0.4 + st - kr)
-        self.zH = self.Hh - kr
+        # built in: the knuckle's top flush with the lid's top, so a strap
+        # folded out lies on the bed with it. Twist-on: just above the lid
+        # flange, so the strap is short whatever the depth.
+        self.zH = self.Hh - kr if not self.twist else min(self.Hh - kr, a.flange_h_lid + kr + 1.0)
         self.u_plate = self.uH + kr - st                  # strap plate's inner face
         self.z_ceil = -a.flange_h                         # underside of the base flange (world z)
         # the strap hangs (and pulls) at the bottom of its pin's play, so the
@@ -397,6 +409,29 @@ class Case:
         rp = a.strap_pin_d / 2
         return teardrop(rp, +1, cap=rp + a.pin_tip).rotate(-90)
 
+    # twist-on straps: (u, z) sections centred on the strap's axis
+    def twist_bar_cs(self):
+        """The lid's bar: --twist-bar-d round, pointed toward the lid's top
+        (down as the lid prints, so it bridges between the lugs without
+        sagging), with vertical flats --twist-flat from its axis."""
+        a = self.a
+        rb, f = a.twist_bar_d / 2, a.twist_flat
+        return (teardrop(rb, +1, cap=rb + a.pin_tip)
+                ^ CrossSection.square((2 * f, 4 * rb + 4)).translate((-f, -2 * rb - 2)))
+
+    def twist_hole_cs(self):
+        """The strap's hole round the bar, round so the bar turns in it."""
+        a = self.a
+        return CrossSection.circle(a.twist_bar_d / 2 + a.pin_tip + a.twist_clear, quality=SEG)
+
+    def twist_mouth_cs(self):
+        """The slot from the strap's hole out through its knuckle, toward the
+        lid wall when closed (-u): straight out, it faces down, and the bar's
+        flats pass it only then."""
+        a = self.a
+        hw = a.twist_flat + a.twist_clear
+        return CrossSection.square((3 * a.strap_kr, 2 * hw)).translate((-3 * a.strap_kr, -hw))
+
     def strap_hole_cs(self):
         """(u, z) section of the hole in a lid knuckle that a stub turns in:
         round, big enough for the stub's point at any angle. No pointed roof:
@@ -409,6 +444,8 @@ class Case:
         """How far a strap drops on its stubs, from centred to resting in the
         lid knuckles' holes: the gasket lifts the lid this much more before a
         latched strap takes the load."""
+        if self.twist:      # the strap's hole drops round the lid's bar
+            return lift_limit(self.twist_hole_cs(), self.twist_bar_cs(), +1)
         return lift_limit(self.strap_hole_cs(), self.strap_stub_cs(), -1)
 
     def strap_local(self):
@@ -420,6 +457,8 @@ class Case:
         strap is folded out 90 degrees for printing (point down, flat on the
         bed)."""
         a = self.a
+        if self.twist:
+            return self.twist_strap_local()
         kr, sw, uH, zH = a.strap_kr, a.strap_w / 2, self.uH, self.zH
         g, lk = a.strap_gap, a.strap_lk
         knuckle = (teardrop(kr, +1).rotate(-90) ^ CrossSection.square((2 * kr, 4 * kr)).translate((-kr, -2 * kr)))
@@ -443,6 +482,28 @@ class Case:
                 strap = strap - slab(tri, self.z_bot - 1, self.Hh + 1)
         return strap
 
+    def strap_profile(self, knuckle):
+        """(u, z) outline of a strap, closed: the knuckle, the plate down to
+        the pull tab, the hook with its ramp and click ridge."""
+        a = self.a
+        kr, uH, zH = a.strap_kr, self.uH, self.zH
+        d, zt, s = a.strap_detent, self.z_top, self.s_ramp
+        r0, r1 = self.u_rc - self.r_half, self.u_rc + self.r_half
+        hook = CrossSection([[(self.u_tip, self.z_hb), (self.u_plate + 0.01, self.z_root), (self.u_plate + 0.01, zt),
+                              (r1, zt), (r1 - d, zt + d), (r0 + d, zt + d), (r0, zt), (self.u_f0, zt),
+                              (self.u_tip, zt - s)]])
+        plate = CrossSection.square((uH + kr - self.u_plate, zH - self.z_bot)).translate((self.u_plate, self.z_bot))
+        return knuckle.translate((uH, zH)) + plate + hook
+
+    def twist_strap_local(self):
+        """A twist-on strap, closed, centred on the lid's bar: the strap's
+        outline, its knuckle a round hook (hole and slot) over the bar. It
+        prints on its side, so the outline is drawn exactly by each layer."""
+        a = self.a
+        prof = self.strap_profile(CrossSection.circle(a.strap_kr, quality=SEG))
+        cut = (self.twist_hole_cs() + self.twist_mouth_cs()).translate((self.uH, self.zH))
+        return along_y(prof - cut, -a.strap_w / 2, a.strap_w / 2)
+
     def strap_knuckles_local(self):
         """Lid knuckles either side of the strap, with the holes the strap's
         stubs turn in. Each knuckle's web runs down the lid wall to the
@@ -452,8 +513,15 @@ class Case:
         kr, sw, g, lk, uH, zH, Hh = a.strap_kr, a.strap_w / 2, a.strap_gap, a.strap_lk, self.uH, self.zH, self.Hh
         td = teardrop(kr, +1).translate((uH, zH))
         z0 = min(zH - kr, a.flange_h_lid)
-        seg = CrossSection.square((0.01, Hh - z0)).translate((-w / 2, z0))
-        prof = CrossSection.batch_hull([td, seg]) ^ CrossSection.square((40, 40)).translate((-20, Hh - 40))
+        if self.twist:
+            # low lug, printed upside down with the lid: its web runs up the
+            # wall far enough that its underside is 45 degrees or steeper
+            zt = min(Hh, zH + kr * math.sqrt(2) + uH + w / 2 + 1.0)
+            seg = CrossSection.square((0.01, zt - z0)).translate((-w / 2, z0))
+            prof = CrossSection.batch_hull([td, seg]) ^ CrossSection.square((40, Hh + 40)).translate((-20, -40))
+        else:
+            seg = CrossSection.square((0.01, Hh - z0)).translate((-w / 2, z0))
+            prof = CrossSection.batch_hull([td, seg]) ^ CrossSection.square((40, 40)).translate((-20, Hh - 40))
         ks = union([along_y(prof, sw + g, sw + g + lk), along_y(prof, -sw - g - lk, -sw - g)])
         c = a.bed_chamfer
         if c > 0:
@@ -461,6 +529,9 @@ class Case:
                 tri = CrossSection.hull_points([(sg * (sw + g - 1), Hh - c - 1), (sg * (sw + g - 1), Hh + 1),
                                                 (sg * (sw + g + c + 1), Hh + 1)])
                 ks = ks - along_x(tri, 0, uH + kr + 1)
+        if self.twist:
+            # lugs either side, joined by the bar the strap hooks over
+            return ks + along_y(self.twist_bar_cs().translate((uH, zH)), -sw - g - lk / 2, sw + g + lk / 2)
         return ks - along_y(self.strap_hole_cs().translate((uH, zH)), -sw - g - lk - 1, sw + g + lk + 1)
 
     def strap_lid_cut_local(self):
@@ -473,6 +544,8 @@ class Case:
         c0 = CrossSection.circle(kr + g, quality=SEG).translate((self.uH, self.zH))
         room = along_y(CrossSection.batch_hull([c0, c0.translate((0, -self.s_play))]), -sw - g, sw + g)
         room = room ^ box(0, -sw - 2, -1, self.uH + kr + 2, sw + 2, self.Hh + 2)
+        if self.twist:
+            return room
         return room + along_y(self.strap_hole_cs().translate((self.uH, self.zH)), -sw - g - lk - 1, sw + g + lk + 1)
 
     def strap_base_cut_local(self):
@@ -599,7 +672,26 @@ class Case:
 
     def lid_print(self, lid):
         """The lid as it prints: sealed, with its straps folded out flat."""
-        return lid + union(self.straps(90)) if self.sealed else lid
+        return lid + union(self.straps(90)) if self.sealed and not self.twist else lid
+
+    def straps_print(self):
+        """Twist-on straps laid out for the bed, each on its side (its width
+        upright), so every layer draws the hook, slot and click ridge
+        exactly and the strap's pull runs along its layers."""
+        parts, x = [], 0.0
+        for _ in self.latch_sites():
+            m = self.strap_local().rotate((90, 0, 0))
+            lo = m.bounding_box()
+            m = m.translate((x - lo[0], -lo[1], -lo[2]))
+            x += lo[3] - lo[0] + 4.0
+            parts.append(m)
+        return union(parts)
+
+    def strap_sag(self, deg):
+        """How far a strap, opened deg, hangs below centred on its pivot."""
+        if self.twist:
+            return lift_limit(self.twist_hole_cs().rotate(deg), self.twist_bar_cs(), +1)
+        return self.s_play
 
     def open_lid(self, lid, deg):
         """Rotate the lid open by `deg` about the hinge axis (180 = flat)."""
@@ -683,13 +775,13 @@ def check(case, base, lid, mode, log):
     problems = []
     straps = case.sealed
     lid_open = case.lid_print(lid)                    # straps folded out, as printed
-    if straps and mode == "pinned":
+    if straps and mode == "pinned" and not case.twist:
         k = len(lid_open.decompose())
         if k != 1 + len(case.latch_sites()):
             problems.append(f"lid print is {k} bodies, expected {1 + len(case.latch_sites())} (a strap fused)")
     if mode == "inplace":
         parts = (base + case.open_lid(lid_open, 180)).decompose()
-        want = 2 + (len(case.latch_sites()) if straps else 0)
+        want = 2 + (len(case.latch_sites()) if straps and not case.twist else 0)
         if len(parts) != want:
             problems.append(f"open print is {len(parts)} bodies, expected {want} (parts fused)")
     if case.sealed:
@@ -724,8 +816,32 @@ def check(case, base, lid, mode, log):
     msg = f"    check: lid swings 0-180 deg clear (worst overlap {worst:.3f} mm3), books fit"
     if straps:
         msg += "\n" + check_straps(case, base, lid, problems)
+    if case.twist:
+        msg += "\n" + check_twist(case, problems)
     log(msg)
     return problems
+
+
+def check_twist(case, problems):
+    """Twist-on straps: the bar passes the strap's slot only near straight
+    out (90 degrees), never from latched to well past fully open; the
+    straps print as separate bodies."""
+    a = case.a
+    bar, hw = case.twist_bar_cs(), a.twist_flat + a.twist_clear
+    def width(deg):                     # the bar's width across the slot, strap opened deg
+        b = bar.rotate(-deg).bounds()   # in the strap's frame the bar turns back by deg
+        return b[3] - b[1]              # the slot runs along -u, so across it is z
+    tight = min(width(d) for d in range(0, 61))
+    if tight < 2 * hw + 0.3:
+        problems.append(f"a twist-on strap can slip off its bar at up to 60 degrees open ({tight:.2f} mm bar, {2 * hw:.2f} mm slot)")
+    if width(90) > 2 * hw - 0.2:
+        problems.append(f"a twist-on strap's slot doesn't pass the bar when it is straight out ({width(90):.2f} mm, slot {2 * hw:.2f} mm)")
+    k = len(case.straps_print().decompose())
+    if k != len(case.latch_sites()):
+        problems.append(f"the twist-on strap print is {k} bodies, expected {len(case.latch_sites())}")
+    free_from = next((d for d in range(61, 91) if width(d) <= 2 * hw), None)
+    return (f"           twist-on: bar {width(0):.2f} mm across the {2 * hw:.2f} mm slot latched, narrowest "
+            f"{tight:.2f} mm up to 60 degrees; goes on from {free_from} degrees")
 
 
 def check_straps(case, base, lid, problems):
@@ -744,7 +860,8 @@ def check_straps(case, base, lid, problems):
         problems.append(f"a latch strap hits the case when latched (overlap {ov:.2f} mm3)")
     sw = 0.0
     for deg in range(0, 91, 5):     # centred (as printed) and resting on its stubs
-        sw = max(sw, max(max((s ^ lid).volume(), (s.translate((0, 0, -sp)) ^ lid).volume())
+        d = case.strap_sag(deg)
+        sw = max(sw, max(max((s ^ lid).volume(), (s.translate((0, 0, -d)) ^ lid).volume())
                          for s in case.straps(deg)))
     if sw > 0.05:
         problems.append(f"a latch strap hits the lid while swinging (overlap {sw:.2f} mm3)")
@@ -791,6 +908,9 @@ def parse_args(argv=None):
     p.add_argument("--counts", default="1,2,3,4,5", help="comma list of book counts")
     p.add_argument("--mode", choices=["inplace", "pinned", "both"], default="inplace")
     p.add_argument("--sealed", action="store_true", help="gasket, tongue and latch straps that print with the lid (no screws)")
+    p.add_argument("--twist", action="store_true",
+                   help="sealed: four twist-on latch straps that print on their own and hang just above the rim, "
+                        "so the lid stays the size of the base (no screws)")
     p.add_argument("--straps", choices=["auto", "4", "3"], default="auto",
                    help="sealed: 4 latch straps (front and ends), 3 (front only: the lid prints shorter, "
                         "the ends seal less surely), or auto: 4, or 3 if only that fits --bed")
@@ -883,6 +1003,12 @@ def parse_args(argv=None):
                    help="gap between a strap's knuckle and the lid wall")
     g.add_argument("--strap-pin-clear", dest="strap_pin_clear", type=float, default=None,
                    help="gap round a strap's stub pins in their holes (default --pin-clear + 0.05)")
+    g.add_argument("--twist-bar-d", dest="twist_bar_d", type=float, default=4.0,
+                   help="twist-on straps: diameter of the lid's bar")
+    g.add_argument("--twist-flat", dest="twist_flat", type=float, default=1.4,
+                   help="twist-on straps: half the bar's thickness across its flats")
+    g.add_argument("--twist-clear", dest="twist_clear", type=float, default=0.3,
+                   help="twist-on straps: gap round the bar in the strap's hole, and each side of it in the slot")
     g.add_argument("--bed-chamfer", dest="bed_chamfer", type=float, default=0.6,
                    help="45-degree bevel on the bed-side edges either side of each strap gap, "
                         "so the squashed first layer can't weld a strap shut (0: none)")
@@ -902,7 +1028,9 @@ def parse_args(argv=None):
     if a.strap_pin_clear is None:
         a.strap_pin_clear = round(a.pin_clear + 0.05, 3)
     a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
-    if a.sealed and a.straps == "3" and not strap3_fits(a):
+    if a.twist and a.twist_flat + a.twist_clear >= a.twist_bar_d / 2 - 0.15:
+        p.error("--twist-flat plus --twist-clear must leave the bar at least 0.15 mm wider than the slot each side")
+    if a.sealed and a.straps == "3" and not a.twist and not strap3_fits(a):
         span = 2 * (a.strap_w / 2 + a.strap_gap + a.strap_lk + 1.0) + 1.0
         p.error(f"--straps 3: the book is too short for three latch straps on the front; it needs a height "
                 f"of at least {math.ceil(2 * (strap3_end(a) + span) - 2 * a.clear_xy)} mm (or use --straps 4)")
@@ -931,7 +1059,7 @@ def make_case(a, n, mode):
     --bed (the sizes come from this book and count, never a table)."""
     case = Case(a, n, mode, straps=3 if a.straps == "3" else 4)
     base, lid = case.build(mode)
-    if case.sealed and a.straps == "auto" and a.bed and strap3_fits(a) and not fits_bed(print_part(case, base, lid, mode), *a.bed):
+    if case.sealed and not case.twist and a.straps == "auto" and a.bed and strap3_fits(a) and not fits_bed(print_part(case, base, lid, mode), *a.bed):
         c3 = Case(a, n, mode, straps=3)
         b3, l3 = c3.build(mode)
         if fits_bed(print_part(c3, b3, l3, mode), *a.bed):
@@ -949,7 +1077,8 @@ def print_part(case, base, lid, mode):
 
 
 def variant_name(a):
-    return ("sealed" if a.sealed else "plain") + ("-light" if a.light else "") + ("-carry" if a.carry else "")
+    return (("sealed" if a.sealed else "plain") + ("-twist" if a.sealed and a.twist else "")
+            + ("-light" if a.light else "") + ("-carry" if a.carry else ""))
 
 
 def generate(a, out_for, log=print):
@@ -1007,6 +1136,8 @@ def generate(a, out_for, log=print):
                 out.append(put(base, mode, f"{tag}-base.stl", n, "base"))
                 out.append(put(print_part(case, base, lid, mode), mode, f"{tag}-lid.stl", n, "lid"))
                 out.append(put(case.pin_print(), mode, f"{a.name}-{var}-hinge-pin.stl", None, "hinge-pin"))
+            if case.twist:
+                out.append(put(case.straps_print(), mode, f"{tag}-{mode}-straps.stl", n, "straps"))
             if case.sealed and a.gasket == "tpu":
                 out.append(put(case.gasket_tpu(), mode, f"{a.name}-{var}-gasket-tpu.stl", None, "gasket-tpu",
                                already_on_bed=True))
