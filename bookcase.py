@@ -137,16 +137,13 @@ class Case:
         self.ax = -self.back - (a.knuckle_r + a.knuckle_gap)   # hinge axis x (z = 0)
         self.ri = max(a.corner_r - w, 0.5)               # inside corner radius
         self.neck_r = a.pin_d / 2 - 0.8                  # printed rod: groove for the clip
-        # --carry: a strap loop at each end of the hinge side of the base; the
-        # hinge starts after them
         self.inset = a.hinge_inset
+        # --carry: two strap loops on the hinge side, toward the middle, each
+        # in a gap in the hinge between two base knuckles
+        self.knuckles, self.windows = self.hinge_layout()
         if a.carry:
-            self.carry_y0 = self.ri                      # where the hinge wall's outer face is straight
             self.carry_len = a.carry_w + 2 * a.carry_post
-            self.inset = max(a.hinge_inset, self.carry_y0 + self.carry_len + 2.0)
-            if self.Li - 2 * self.inset < 30:
-                raise SystemExit(f"--carry: the book is too short for strap loops and a hinge; it needs a height "
-                                 f"of at least {math.ceil(2 * self.inset + 30 - 2 * a.clear_xy)} mm (or a smaller --carry-w)")
+            self.carry_ys = [wa - a.carry_post for wa, _ in self.windows]
         # unsealed: the lid wall beside the lip's notch keeps at least 0.95 mm
         # (what a 2.4 mm wall leaves); thinner walls get a band outside the lid
         # at the seam to make it up
@@ -236,6 +233,43 @@ class Case:
         half = CrossSection.square((80, Hh)).translate((ax - 30, -Hh if owner == "base" else 0))
         return circle + (web ^ half)
 
+    def hinge_layout(self):
+        """Knuckles along the hinge, [(y from, y to, owner)], and the gaps
+        left for the strap loops, [(y from, y to)]. Plain: 5 knuckles (3 on
+        a short book), base and lid in turn. --carry: three groups of base,
+        lid, base knuckles (one group of base each side of a lone base knuckle
+        on a short book) with a gap for a loop between the groups, so each
+        loop sits between two base knuckles, toward the middle."""
+        a = self.a
+        y0, y1 = self.inset, self.Li - self.inset
+        g, L = a.knuckle_gap, y1 - y0
+
+        def run(y, owners, s):
+            out = []
+            for o in owners:
+                out.append((y, y + s, o))
+                y += s + g
+            return out, y - g
+        if not a.carry:
+            k = 5 if L > 100 else 3
+            s = (L - (k - 1) * g) / k
+            return run(y0, ["base", "lid"] * 2 + ["base"] if k == 5 else ["base", "lid", "base"], s)[0], []
+        W, need = a.carry_w, a.carry_post + 2.0
+        for end, mid in ((["base", "lid", "base"], ["base", "lid", "base"]),
+                         (["lid", "base"], ["base"])):
+            n = 2 * len(end) + len(mid)
+            s = (L - 2 * W - (n - 3) * g) / n
+            if s >= need:
+                break
+        else:
+            raise SystemExit(f"--carry: the book is too short for strap loops and a hinge; it needs a height "
+                             f"of at least {math.ceil(2 * W + 2 * g + 5 * need + 2 * self.inset - 2 * a.clear_xy)} mm "
+                             f"(or a smaller --carry-w)")
+        k1, ya = run(y0, end, s)
+        k2, yb = run(ya + W, mid, s)
+        k3, _ = run(yb + W, end[::-1], s)
+        return k1 + k2 + k3, [(ya, ya + W), (yb, yb + W)]
+
     def rib_spots(self, ya, yb):
         """Start of each hinge rib along a knuckle from ya to yb: one flush
         with each end, more between so they're at most --rib-spacing apart."""
@@ -249,22 +283,23 @@ class Case:
         a = self.a
         Li, ax = self.Li, self.ax
         y0, y1 = self.inset, Li - self.inset
-        g = a.knuckle_gap
-        k = 5 if (y1 - y0) > 100 else 3
-        s = (y1 - y0 - (k - 1) * g) / k
-        segs = [(y0 + i * (s + g), y0 + i * (s + g) + s) for i in range(k)]
         self.hinge_len = y1 - y0
         prof = {o: self.knuckle_profile(o) for o in ("base", "lid")}
-        base_k = union([along_y(prof["base"], *segs[i]) for i in range(0, k, 2)])
-        lid_k = union([along_y(prof["lid"], *segs[i]) for i in range(1, k, 2)])
+        base_k = union([along_y(prof["base"], ya, yb) for ya, yb, o in self.knuckles if o == "base"])
+        lid_k = union([along_y(prof["lid"], ya, yb) for ya, yb, o in self.knuckles if o == "lid"])
         if a.rib_t > 0:
             rib = {o: self.knuckle_profile(o, rib=True) for o in ("base", "lid")}
             ribs = {"base": [], "lid": []}
-            for i, (ya, yb) in enumerate(segs):
-                o = "base" if i % 2 == 0 else "lid"
+            for ya, yb, o in self.knuckles:
                 ribs[o] += [along_y(rib[o], y, y + a.rib_t) for y in self.rib_spots(ya, yb)]
             base_k = union([base_k] + ribs["base"])
             lid_k = union([lid_k] + ribs["lid"])
+        if a.carry:
+            # each loop's solid ends are braces: the knuckle beside the gap,
+            # down to the floor and out over the loop's bar, so a strap's pull
+            # goes into the hinge and the floor, not the loop alone
+            br, p = self.carry_brace(), a.carry_post
+            base_k = union([base_k] + [along_y(br, y, y + p) for wa, wb in self.windows for y in (wa - p, wb)])
 
         if mode == "inplace":
             # Solid pin, part of the base, through every knuckle. It prints with
@@ -637,6 +672,16 @@ class Case:
         """Loop thickness: --carry-t, kept 1 mm below the hinge knuckles."""
         return min(self.a.carry_t, self.Hh - self.a.knuckle_r - 1.0)
 
+    def carry_brace(self):
+        """(x, z) section of a loop's brace: the knuckle, its web down the
+        wall to the floor, and the loop's bar, all one solid."""
+        a, R, ax, Hh = self.a, self.a.knuckle_r, self.ax, self.Hh
+        wall_x, x_out, t = -a.wall / 2, -self.back - a.carry_slot - a.carry_bar, self.carry_t()
+        circle = CrossSection.circle(R, quality=SEG).translate((ax, 0))
+        pts = CrossSection.hull_points([(wall_x, 0), (wall_x, -Hh), (x_out, -Hh), (x_out, -Hh + t)])
+        web = CrossSection.batch_hull([circle, pts])
+        return circle + (web ^ CrossSection.square((80, Hh)).translate((ax - 30, -Hh)))
+
     def carry_slot_box(self, y0):
         """The slot of the loop that starts at y0 (base frame): beside the
         rim, --carry-w along the hinge, --carry-slot across."""
@@ -646,20 +691,21 @@ class Case:
         return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), -Hh - 1, -Hh + self.carry_t() + 1)
 
     def carry_lugs(self):
-        """A strap loop at each end of the hinge side of the base: a flat bar
-        standing out from the hinge wall, flush with the floor so it prints on
-        the bed, with a slot beside the rim. It is the floor panel carried on
-        past the wall, so a strap's pull runs along the panel. 25 mm webbing
-        threads through the slot, or a bag strap's snap hook clips round the
-        bar. Worn, the case hangs hinge up, so the lid hangs closed. The loop
-        stays inside the knuckles' reach (no bigger bed) and clear of the open
-        lid when printed in place."""
+        """Two strap loops on the hinge side of the base, toward the middle,
+        each in a gap in the hinge: a flat bar standing out from the hinge
+        wall, flush with the floor so it prints on the bed, with a slot beside
+        the rim. It is the floor panel carried on past the wall, and its solid
+        ends are braced up into the base knuckles either side (carry_brace),
+        so a strap's pull goes into the panel and the hinge. 25 mm webbing
+        threads through the slot and round the bar, under the hinge rod, or a
+        bag strap's snap hook clips round the bar. Worn, the case hangs hinge
+        up, so the lid hangs closed. The loop stays inside the knuckles' reach
+        (no bigger bed) and clear of the open lid when printed in place."""
         a, B, Hh = self.a, self.back, self.Hh
         x_out = -B - a.carry_slot - a.carry_bar
-        y0, L = self.carry_y0, self.carry_len
-        lug = slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + self.carry_t())
-        lug = lug - self.carry_slot_box(y0)
-        return lug + lug.mirror((0, 1, 0)).translate((0, self.Li, 0))
+        L = self.carry_len
+        return union([slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + self.carry_t())
+                      - self.carry_slot_box(y0) for y0 in self.carry_ys])
 
     # ---- assembly
     def build(self, mode):
@@ -830,7 +876,7 @@ def check(case, base, lid, mode, log):
         # the strap passes through the slot and folds round the bar: keep the
         # slot, and 2 mm above the loop over it, clear of everything
         lt = case.carry_t()
-        room = union([case.carry_slot_box(y) for y in (case.carry_y0, case.Li - case.carry_y0 - case.carry_len)])
+        room = union([case.carry_slot_box(y) for y in case.carry_ys])
         room = room ^ box(-500, -500, -case.Hh, 500, 500, -case.Hh + lt + 2.0)
         others = base + lid
         if mode == "pinned":
@@ -949,7 +995,7 @@ def parse_args(argv=None):
     p.add_argument("--bed", type=lambda v: tuple(float(x) for x in v.lower().split("x")), default=None,
                    metavar="WxD", help="your printer's bed, e.g. 220x220: notes any file that won't fit it")
     p.add_argument("--carry", action="store_true",
-                   help="add a strap loop at each end of the hinge side, for a shoulder strap; "
+                   help="add two strap loops on the hinge side, toward the middle and braced into the hinge, for a shoulder strap; "
                         "files get '-carry' in their names")
     p.add_argument("--material", choices=["petg", "pla"], default="petg",
                    help="sets the weight estimate and the default printed-hinge gap (PETG sticks to itself more)")

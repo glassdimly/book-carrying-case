@@ -210,21 +210,24 @@ base with water and leave it overnight.
 
 ## Strap loops for carrying: `--carry`
 
-`--carry` adds a strap loop at each end of the hinge side of the base, so the
-case can hang from a shoulder strap like a bag. Each loop is a flat bar that
-stands out about 10 mm from the hinge wall, flush with the floor, so it prints
-on the bed with no support. Its slot is 26 mm long and 5 mm wide: 25 mm (1 in)
-webbing threads through it, or a bag strap's snap hook clips round the bar.
-Worn, the case hangs hinge side up, so the lid hangs shut and the latches
-face down and forward.
+`--carry` adds two strap loops on the hinge side of the base, toward the
+middle, so the case can hang from a shoulder strap like a bag. Each loop is a
+flat bar that stands out about 10 mm from the hinge wall, flush with the
+floor, so it prints on the bed with no support. Its slot is 26 mm long and
+5 mm wide: 25 mm (1 in) webbing threads up through it and round the bar,
+under the hinge rod, or a bag strap's snap hook clips round the bar. Worn, the
+case hangs hinge side up, so the lid hangs shut and the latches face down and
+forward.
 
-The loop is the floor panel carried on past the wall, 6 mm thick, so a strap's
-pull runs along the panel. The hinge starts after the loops, so it is about
-70 mm shorter: still 5 knuckles on a paperback. The loops stay within the hinge
-knuckles' reach, so no file needs a bigger bed, and the design check confirms
-the slot stays clear of the lid and the hinge pin. Books under about 106 mm
-tall are too short for loops and a hinge; `--carry-w` makes the slot shorter
-for narrower straps.
+Each loop sits in a gap in the hinge, between two of the base's knuckles. The
+loop is the floor panel carried on past the wall, 6 mm thick, and its solid
+ends are braces: each runs up into the base knuckle beside the gap and down
+the wall to the floor, so a strap's pull goes into the floor panel and the
+hinge, not into the loop alone. The hinge then has 9 knuckles in three groups
+(5 on a short book). The loops stay within the hinge knuckles' reach, so no
+file needs a bigger bed, and the design check confirms the slot stays clear of
+the lid and the hinge rod. Books under about 93 mm tall are too short for
+loops and a hinge; `--carry-w` makes the slot shorter for narrower straps.
 
 File names get `-carry` (e.g. `thinspace-2book-plain-carry-base.stl`).
 Options: `--carry-w` (slot length, 26), `--carry-slot` (slot width, 5),

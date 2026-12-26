@@ -214,17 +214,11 @@ export function validate(a) {
   if (a.sealed && a.straps === '3' && !strap3Fits(a)) {
     errs.push(`three latch straps need a book at least ${Math.ceil(2 * (strap3End(a) + strap3Span(a)) - 2 * a.clear_xy)} mm tall (or use 4 straps)`);
   }
-  // strap loops sit at the ends of the hinge side; the hinge starts after them
-  let inset = a.hinge_inset;
-  if (a.carry) {
-    inset = Math.max(inset, Math.max(a.corner_r - a.wall, 0.5) + a.carry_w + 2 * a.carry_post + 2.0);
-    if (Li - 2 * inset < 30) {
-      errs.push(`strap loops need a book at least ${Math.ceil(2 * inset + 30 - 2 * a.clear_xy)} mm tall (or a smaller carry_w)`);
-    }
-  }
-  const hingeLen = Li - 2 * inset;
-  const k = hingeLen > 100 ? 5 : 3;
-  if ((hingeLen - (k - 1) * a.knuckle_gap) / k < 3.0) errs.push('hinge_inset leaves the hinge knuckles under 3 mm long');
+  // strap loops sit in two gaps in the hinge, toward the middle
+  const layout = hingeLayout(a, Li, a.hinge_inset);
+  if (!layout) {
+    errs.push(`strap loops need a book at least ${Math.ceil(2 * a.carry_w + 2 * a.knuckle_gap + 5 * (a.carry_post + 2.0) + 2 * a.hinge_inset - 2 * a.clear_xy)} mm tall (or a smaller carry_w)`);
+  } else if (layout.s < 3.0) errs.push('hinge_inset leaves the hinge knuckles under 3 mm long');
   if (a.corner_r > Math.min(Wi, Li) / 4) errs.push('corner_r must be at most a quarter of the inside width');
   if (!a.sealed) {
     if (a.wall / 2 - a.lip_clear < 0.3) errs.push('lip_clear must leave at least 0.3 mm of lid wall beside the lip (wall/2 - lip_clear)');
@@ -530,6 +524,34 @@ function tempVol(m) {
 }
 
 // ---------------------------------------------------------------- design
+/** Knuckles along the hinge, [[y from, y to, owner]], and the gaps for the
+ *  strap loops, [[y from, y to]] (see bookcase.py hinge_layout). Null when
+ *  carry loops don't fit. */
+function hingeLayout(a, Li, inset) {
+  const y0 = inset, y1 = Li - inset, g = a.knuckle_gap, L = y1 - y0;
+  const run = (y, owners, s) => {
+    const out = [];
+    for (const o of owners) { out.push([y, y + s, o]); y += s + g; }
+    return [out, y - g];
+  };
+  if (!a.carry) {
+    const k = L > 100 ? 5 : 3;
+    const s = (L - (k - 1) * g) / k;
+    return {knuckles: run(y0, k === 5 ? ['base', 'lid', 'base', 'lid', 'base'] : ['base', 'lid', 'base'], s)[0], windows: [], s};
+  }
+  const W = a.carry_w, need = a.carry_post + 2.0;
+  for (const [end, mid] of [[['base', 'lid', 'base'], ['base', 'lid', 'base']], [['lid', 'base'], ['base']]]) {
+    const n = 2 * end.length + mid.length;
+    const s = (L - 2 * W - (n - 3) * g) / n;
+    if (s < need) continue;
+    const [k1, ya] = run(y0, end, s);
+    const [k2, yb] = run(ya + W, mid, s);
+    const [k3] = run(yb + W, [...end].reverse(), s);
+    return {knuckles: [...k1, ...k2, ...k3], windows: [[ya, ya + W], [yb, yb + W]], s};
+  }
+  return null;
+}
+
 class Case {
   constructor(a, n, mode = 'pinned', straps = 4, rim = null) {
     this.a = a; this.n = n; this.mode = mode;
@@ -550,16 +572,18 @@ class Case {
     this.ax = -this.back - (a.knuckle_r + a.knuckle_gap);   // hinge axis x (z = 0)
     this.ri = Math.max(a.corner_r - w, 0.5);       // inside corner radius
     this.neck_r = a.pin_d / 2 - 0.8;               // printed rod: groove for the clip
-    // carry: a strap loop at each end of the hinge side of the base; the
-    // hinge starts after them
     this.inset = a.hinge_inset;
+    // carry: two strap loops on the hinge side, toward the middle, each in a
+    // gap in the hinge between two base knuckles
+    const layout = hingeLayout(a, this.Li, this.inset);
+    if (!layout) {
+      throw new Error(`--carry: the book is too short for strap loops and a hinge; it needs a height of at least ${Math.ceil(2 * a.carry_w + 2 * a.knuckle_gap + 5 * (a.carry_post + 2.0) + 2 * this.inset - 2 * a.clear_xy)} mm (or a smaller --carry-w)`);
+    }
+    this.knuckles = layout.knuckles;
+    this.windows = layout.windows;
     if (a.carry) {
-      this.carry_y0 = this.ri;                     // where the hinge wall's outer face is straight
       this.carry_len = a.carry_w + 2 * a.carry_post;
-      this.inset = Math.max(a.hinge_inset, this.carry_y0 + this.carry_len + 2.0);
-      if (this.Li - 2 * this.inset < 30) {
-        throw new Error(`--carry: the book is too short for strap loops and a hinge; it needs a height of at least ${Math.ceil(2 * this.inset + 30 - 2 * a.clear_xy)} mm (or a smaller --carry-w)`);
-      }
+      this.carry_ys = this.windows.map(([wa]) => wa - a.carry_post);
     }
     // unsealed: the lid wall beside the lip's notch keeps at least 0.95 mm
     this.band = a.sealed ? 0.0 : Math.max(0.0, pyRound(0.95 - (w / 2 - a.lip_clear), 3));
@@ -664,23 +688,23 @@ class Case {
     const a = this.a;
     const Li = this.Li, ax = this.ax;
     const y0 = this.inset, y1 = Li - this.inset;
-    const g = a.knuckle_gap;
-    const k = (y1 - y0) > 100 ? 5 : 3;
-    const s = (y1 - y0 - (k - 1) * g) / k;
-    const segs = range(0, k).map(i => [y0 + i * (s + g), y0 + i * (s + g) + s]);
     this.hinge_len = y1 - y0;
     const prof = {base: this.knuckleProfile('base'), lid: this.knuckleProfile('lid')};
-    let base_k = union(range(0, k, 2).map(i => alongY(prof.base, ...segs[i])));
-    let lid_k = union(range(1, k, 2).map(i => alongY(prof.lid, ...segs[i])));
+    let base_k = union(this.knuckles.filter(k => k[2] === 'base').map(([ya, yb]) => alongY(prof.base, ya, yb)));
+    let lid_k = union(this.knuckles.filter(k => k[2] === 'lid').map(([ya, yb]) => alongY(prof.lid, ya, yb)));
     if (a.rib_t > 0) {
       const rib = {base: this.knuckleProfile('base', true), lid: this.knuckleProfile('lid', true)};
       const ribs = {base: [], lid: []};
-      segs.forEach(([ya, yb], i) => {
-        const o = i % 2 === 0 ? 'base' : 'lid';
+      for (const [ya, yb, o] of this.knuckles) {
         for (const y of this.ribSpots(ya, yb)) ribs[o].push(alongY(rib[o], y, y + a.rib_t));
-      });
+      }
       base_k = union([base_k, ...ribs.base]);
       lid_k = union([lid_k, ...ribs.lid]);
+    }
+    if (a.carry) {
+      // each loop's solid ends brace it into the knuckle beside its gap
+      const br = this.carryBrace(), p = a.carry_post;
+      base_k = union([base_k, ...this.windows.flatMap(([wa, wb]) => [alongY(br, wa - p, wa), alongY(br, wb, wb + p)])]);
     }
 
     if (mode === 'inplace') {
@@ -1057,6 +1081,17 @@ class Case {
     return Math.min(this.a.carry_t, this.Hh - this.a.knuckle_r - 1.0);
   }
 
+  /** (x, z) section of a loop's brace: the knuckle, its web down the wall
+   *  to the floor, and the loop's bar, all one solid. */
+  carryBrace() {
+    const a = this.a, R = a.knuckle_r, ax = this.ax, Hh = this.Hh;
+    const wall_x = -a.wall / 2, x_out = -this.back - a.carry_slot - a.carry_bar, t = this.carryT();
+    const circle = CS.circle(R, SEG).translate([ax, 0]);
+    const pts = hullPoints([[wall_x, 0], [wall_x, -Hh], [x_out, -Hh], [x_out, -Hh + t]]);
+    const web = CS.hull([circle, pts]);
+    return circle.add(web.intersect(CS.square([80, Hh]).translate([ax - 30, -Hh])));
+  }
+
   /** The slot of the loop that starts at y0 (base frame). */
   carrySlotBox(y0) {
     const a = this.a, B = this.back, Hh = this.Hh;
@@ -1065,14 +1100,13 @@ class Case {
     return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), -Hh - 1, -Hh + this.carryT() + 1);
   }
 
-  /** A strap loop at each end of the hinge side of the base. */
+  /** Two strap loops on the hinge side of the base, toward the middle, each
+   *  in a gap in the hinge and braced into the knuckles beside it. */
   carryLugs() {
     const a = this.a, B = this.back, Hh = this.Hh;
-    const x_out = -B - a.carry_slot - a.carry_bar;
-    const y0 = this.carry_y0, L = this.carry_len;
-    let lug = slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + this.carryT());
-    lug = lug.subtract(this.carrySlotBox(y0));
-    return lug.add(lug.mirror([0, 1, 0]).translate([0, this.Li, 0]));
+    const x_out = -B - a.carry_slot - a.carry_bar, L = this.carry_len;
+    return union(this.carry_ys.map(y0 =>
+      slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + this.carryT()).subtract(this.carrySlotBox(y0))));
   }
 
   build(mode) {
@@ -1399,7 +1433,7 @@ function check(c, base, lid, mode, log) {
     // the strap passes through the slot and folds round the bar: keep the
     // slot, and 2 mm above the loop over it, clear of everything
     const lt = c.carryT();
-    const slots = [c.carrySlotBox(c.carry_y0), c.carrySlotBox(c.Li - c.carry_y0 - c.carry_len)];
+    const slots = c.carry_ys.map(y => c.carrySlotBox(y));
     const su = union(slots), cb = box(-500, -500, -c.Hh, 500, 500, -c.Hh + lt + 2.0);
     const room = su.intersect(cb);
     free(slots, su, cb);
