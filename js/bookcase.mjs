@@ -119,7 +119,7 @@ export function defaults(partial = {}) {
   if (a.floor === null) a.floor = a.light ? 1.2 : 1.6;
   if (a.flange === null) a.flange = Math.max(4.4, 6.0 - a.wall);   // same rim, and outside size, whatever the wall
   if (a.pin_clear === null) a.pin_clear = a.material === 'petg' ? 0.45 : 0.35;
-  if (a.strap_pin_clear === null) a.strap_pin_clear = Math.round((a.pin_clear + 0.15) * 1000) / 1000;
+  if (a.strap_pin_clear === null) a.strap_pin_clear = Math.round((a.pin_clear + 0.05) * 1000) / 1000;
   a.density = a.material === 'petg' ? 1.27 : 1.24;                  // g/cm3
   return a;
 }
@@ -823,7 +823,10 @@ class Case {
     this.zH = this.Hh - kr;
     this.u_plate = this.uH + kr - st;                 // strap plate's inner face
     this.z_ceil = -a.flange_h;                        // underside of the base flange (world z)
-    this.z_top = this.z_ceil - this.zc;               // hook's flat top, lid frame
+    // the strap hangs (and pulls) at the bottom of its stubs' play, so the
+    // hook is raised by that much (see bookcase.py)
+    this.s_play = this.strapPlay();
+    this.z_top = this.z_ceil - this.zc + this.s_play; // hook's flat top, lid frame
     this.s_ramp = a.compress * a.cord_d + 0.2;        // ramp at the hook's tip
     const u_tip = 0.5;
     this.u_tip = u_tip;
@@ -837,12 +840,29 @@ class Case {
     this.z_bot = this.z_root - a.strap_tab;           // pull tab below the hook
   }
 
-  /** One strap, closed. */
+  /** (u, z) section of a strap's stub pin, closed pose: point faces outward
+   *  (down when folded out for printing). */
+  strapStubCs() {
+    const a = this.a, rp = a.strap_pin_d / 2;
+    return teardrop(rp, +1, rp + a.pin_tip).rotate(-90);
+  }
+
+  /** (u, z) section of the round hole in a lid knuckle that a stub turns in. */
+  strapHoleCs() {
+    const a = this.a;
+    return CS.circle(a.strap_pin_d / 2 + a.pin_tip + a.strap_pin_clear, SEG);
+  }
+
+  /** How far a strap drops on its stubs, from centred to resting in the holes. */
+  strapPlay() {
+    return liftLimit(this.strapHoleCs(), this.strapStubCs(), -1);
+  }
+
+  /** One strap, closed, centred on its stubs (see bookcase.py). */
   strapLocal() {
     const a = this.a;
     const kr = a.strap_kr, sw = a.strap_w / 2, uH = this.uH, zH = this.zH;
-    const rp = a.strap_pin_d / 2;
-    const rh = rp + a.pin_tip + a.strap_pin_clear;
+    const g = a.strap_gap, lk = a.strap_lk;
     const knuckle = teardrop(kr, +1).rotate(-90).intersect(CS.square([2 * kr, 4 * kr]).translate([-kr, -2 * kr]));
     let strap = alongY(knuckle.translate([uH, zH]), -sw, sw);
     strap = strap.add(box(this.u_plate, -sw, this.z_bot, uH + kr, sw, zH));
@@ -852,8 +872,7 @@ class Case {
                         [r1, zt], [r1 - d, zt + d], [r0 + d, zt + d], [r0, zt], [this.u_f0, zt],
                         [this.u_tip, zt - s]]]);
     strap = strap.add(alongY(hook, -sw, sw));
-    const hole = teardrop(rh, +1, rh + a.roof).rotate(90).translate([uH, zH]);
-    strap = strap.subtract(alongY(hole, -sw - 1, sw + 1));
+    strap = strap.add(alongY(this.strapStubCs().translate([uH, zH]), -sw - g - lk, sw + g + lk));
     // 45-degree bevel on the long edges of the face that lies on the bed
     const c = a.bed_chamfer, uo = uH + kr;
     if (c > 0) {
@@ -865,9 +884,9 @@ class Case {
     return strap;
   }
 
-  /** Lid knuckles either side of the strap, and the pin (part of the lid).
-   *  Each knuckle's web runs down the lid wall to the flange; its edges on
-   *  the bed are bevelled beside the strap. */
+  /** Lid knuckles either side of the strap, with the holes the strap's stubs
+   *  turn in. Each knuckle's web runs down the lid wall to the flange; its
+   *  edges on the bed are bevelled beside the strap. */
   strapKnucklesLocal() {
     const a = this.a, w = this.a.wall;
     const kr = a.strap_kr, sw = a.strap_w / 2, g = a.strap_gap, lk = a.strap_lk;
@@ -885,17 +904,18 @@ class Case {
         ks = ks.subtract(alongX(tri, 0, uH + kr + 1));
       }
     }
-    const rp = a.strap_pin_d / 2;
-    const pin = alongY(teardrop(rp, +1, rp + a.pin_tip).translate([uH, zH]), -sw - g - lk / 2, sw + g + lk / 2);
-    return ks.add(pin);
+    return ks.subtract(alongY(this.strapHoleCs().translate([uH, zH]), -sw - g - lk - 1, sw + g + lk + 1));
   }
 
-  /** Room in the lid's flange chamfer for the strap's knuckle to turn. */
+  /** Room in the lid's flange chamfer for the strap's knuckle to turn, centred or
+   *  resting down on its stubs, and the stubs' holes through the lid. */
   strapLidCutLocal() {
     const a = this.a;
-    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.strap_gap;
-    const cyl = alongY(CS.circle(kr + g, SEG).translate([this.uH, this.zH]), -sw - g, sw + g);
-    return cyl.intersect(box(0, -sw - 2, -1, this.uH + kr + 2, sw + 2, this.Hh + 2));
+    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.strap_gap, lk = a.strap_lk;
+    const c0 = CS.circle(kr + g, SEG).translate([this.uH, this.zH]);
+    let room = alongY(CS.hull([c0, c0.translate([0, -this.s_play])]), -sw - g, sw + g);
+    room = room.intersect(box(0, -sw - 2, -1, this.uH + kr + 2, sw + 2, this.Hh + 2));
+    return room.add(alongY(this.strapHoleCs().translate([this.uH, this.zH]), -sw - g - lk - 1, sw + g + lk + 1));
   }
 
   /** Under the base flange at a strap: chamfer cut away, groove for the ridge. */
@@ -1182,17 +1202,23 @@ function check(c, base, lid, mode, log) {
  *  through the whole swing; and the push-down needed while latching. */
 function checkStraps(c, base, lid, problems) {
   const a = c.a;
-  const zc = c.zc, sq = a.compress * a.cord_d;
+  const zc = c.zc, sq = a.compress * a.cord_d, sp = c.s_play;
   const closed = c.straps(0);
   const lidUp = lid.translate([0, 0, zc]);
-  // (s + zc) ^ base: the translated strap is a temporary, freed before evaluation
-  const tv = (s, other) => { const t = s.translate([0, 0, zc]), x = t.intersect(other); free(t); return tempVol(x); };
+  // (s + zc - sp) ^ base: a latched strap rests sp down on its stubs; the
+  // translated strap is a temporary, freed before evaluation
+  const tv = (s, other) => { const t = s.translate([0, 0, zc - sp]), x = t.intersect(other); free(t); return tempVol(x); };
   const ov = Math.max(...closed.map(s => Math.max(tv(s, base), tv(s, lidUp))));
   if (ov > 0.05) problems.push(`a latch strap hits the case when latched (overlap ${fmtF(ov, 2)} mm3)`);
   let sw = 0.0;
   for (let deg = 0; deg < 91; deg += 5) {
-    const st = c.straps(deg);
-    sw = Math.max(sw, Math.max(...st.map(s => tempVol(s.intersect(lid)))));
+    const st = c.straps(deg);      // centred (as printed) and resting on its stubs
+    sw = Math.max(sw, Math.max(...st.map(s => {
+      const v0 = tempVol(s.intersect(lid));
+      const t = s.translate([0, 0, -sp]), v1 = tempVol(t.intersect(lid));
+      free(t);
+      return Math.max(v0, v1);
+    })));
     free(st);
   }
   if (sw > 0.05) problems.push(`a latch strap hits the lid while swinging (overlap ${fmtF(sw, 2)} mm3)`);
@@ -1206,7 +1232,7 @@ function checkStraps(c, base, lid, problems) {
   const rest = zc + sq;
   const push = [];
   let free_ = null;
-  const hits = (sm, dz) => { const t = sm.translate([0, 0, dz]), xx = t.intersect(crop); free(t); return tempVol(xx); };
+  const hits = (sm, dz) => { const t = sm.translate([0, 0, dz - sp]), xx = t.intersect(crop); free(t); return tempVol(xx); };
   let sm = null;
   for (let deg = 0; deg < 41; deg++) {
     const pose = c.strapPose(local, deg);
@@ -1236,7 +1262,7 @@ function checkStraps(c, base, lid, problems) {
     problems.push(`latching needs the lid pressed ${fmtF(peak, 2)} mm, more than squeeze + click`);
   }
   if (free_ === null) problems.push('latch strap never clears the base rim within 40 degrees');
-  return `           straps: clear latched (${fmtF(ov, 3)} mm3) and swinging (${fmtF(sw, 3)} mm3); hook clears the rim `
+  return `           straps: play on the stubs ${fmtF(sp, 2)} mm; clear latched (${fmtF(ov, 3)} mm3) and swinging (${fmtF(sw, 3)} mm3); hook clears the rim `
     + `from ${pyStr(free_)} deg open; pressing needed ${fmtF(push[0], 2)} mm latched, peak ${fmtF(peak, 2)} mm at the click`;
 }
 

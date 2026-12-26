@@ -414,7 +414,11 @@ class Case:
         self.zH = self.Hh - kr
         self.u_plate = self.uH + kr - st                  # strap plate's inner face
         self.z_ceil = -a.flange_h                         # underside of the base flange (world z)
-        self.z_top = self.z_ceil - self.zc                # hook's flat top, lid frame: touches the flange underside when latched
+        # the strap hangs (and pulls) at the bottom of its pin's play, so the
+        # hook is raised by that much: with the lid zc up, the hook's flat top
+        # touches the flange underside when latched
+        self.s_play = self.strap_play()
+        self.z_top = self.z_ceil - self.zc + self.s_play
         self.s_ramp = a.compress * a.cord_d + 0.2         # ramp at the hook's tip
         u_tip = 0.5
         self.u_tip = u_tip
@@ -426,14 +430,39 @@ class Case:
         self.z_root = self.z_top - 4.0                    # to here at the strap, so the root is thick
         self.z_bot = self.z_root - a.strap_tab            # pull tab below the hook
 
+    def strap_stub_cs(self):
+        """(u, z) section of a strap's stub pin, closed pose, centred on its
+        axis: its 45-degree point faces outward, which is down when the strap
+        is folded out for printing."""
+        a = self.a
+        rp = a.strap_pin_d / 2
+        return teardrop(rp, +1, cap=rp + a.pin_tip).rotate(-90)
+
+    def strap_hole_cs(self):
+        """(u, z) section of the hole in a lid knuckle that a stub turns in:
+        round, big enough for the stub's point at any angle. No pointed roof:
+        the knuckle is only --strap-lk long, so the hole's top bridges a few
+        mm, and a roof would face the way the strap pulls, adding play."""
+        a = self.a
+        return CrossSection.circle(a.strap_pin_d / 2 + a.pin_tip + a.strap_pin_clear, quality=SEG)
+
+    def strap_play(self):
+        """How far a strap drops on its stubs, from centred to resting in the
+        lid knuckles' holes: the gasket lifts the lid this much more before a
+        latched strap takes the load."""
+        return lift_limit(self.strap_hole_cs(), self.strap_stub_cs(), -1)
+
     def strap_local(self):
-        """One strap, closed. Its knuckle hole's pointed roof and its knuckle's
-        flat face both point the way they must when the strap is folded out
-        90 degrees for printing (roof up, flat on the bed)."""
+        """One strap, closed, centred on its stubs. A stub pin sticks out of
+        each side of its knuckle into a hole in the lid knuckle beside it: a
+        short stub held at one end barely sags as it prints, where a pin
+        bridging the strap's whole width would droop onto its hole. The stubs'
+        points and the knuckle's flat face point the way they must when the
+        strap is folded out 90 degrees for printing (point down, flat on the
+        bed)."""
         a = self.a
         kr, sw, uH, zH = a.strap_kr, a.strap_w / 2, self.uH, self.zH
-        rp = a.strap_pin_d / 2
-        rh = rp + a.pin_tip + a.strap_pin_clear
+        g, lk = a.strap_gap, a.strap_lk
         knuckle = (teardrop(kr, +1).rotate(-90) ^ CrossSection.square((2 * kr, 4 * kr)).translate((-kr, -2 * kr)))
         strap = along_y(knuckle.translate((uH, zH)), -sw, sw)
         strap = strap + box(self.u_plate, -sw, self.z_bot, uH + kr, sw, zH)
@@ -443,8 +472,7 @@ class Case:
                               (r1, zt), (r1 - d, zt + d), (r0 + d, zt + d), (r0, zt), (self.u_f0, zt),
                               (self.u_tip, zt - s)]])
         strap = strap + along_y(hook, -sw, sw)
-        hole = teardrop(rh, +1, cap=rh + a.roof).rotate(90).translate((uH, zH))
-        strap = strap - along_y(hole, -sw - 1, sw + 1)
+        strap = strap + along_y(self.strap_stub_cs().translate((uH, zH)), -sw - g - lk, sw + g + lk)
         # 45-degree bevel on the long edges of the face that lies on the bed,
         # so the first layer (squashed wider than the rest) can't weld the
         # strap to the lid knuckles beside it
@@ -457,10 +485,10 @@ class Case:
         return strap
 
     def strap_knuckles_local(self):
-        """Lid knuckles either side of the strap, and the pin (part of the lid)
-        that bridges between them through the strap's knuckle. Each knuckle's
-        web runs down the lid wall to the flange, to spread a twist on it into
-        the wall; its edges on the bed are bevelled beside the strap."""
+        """Lid knuckles either side of the strap, with the holes the strap's
+        stubs turn in. Each knuckle's web runs down the lid wall to the
+        flange, to spread a twist on it into the wall; its edges on the bed
+        are bevelled beside the strap."""
         a, w = self.a, self.a.wall
         kr, sw, g, lk, uH, zH, Hh = a.strap_kr, a.strap_w / 2, a.strap_gap, a.strap_lk, self.uH, self.zH, self.Hh
         td = teardrop(kr, +1).translate((uH, zH))
@@ -474,16 +502,19 @@ class Case:
                 tri = CrossSection.hull_points([(sg * (sw + g - 1), Hh - c - 1), (sg * (sw + g - 1), Hh + 1),
                                                 (sg * (sw + g + c + 1), Hh + 1)])
                 ks = ks - along_x(tri, 0, uH + kr + 1)
-        rp = a.strap_pin_d / 2
-        pin = along_y(teardrop(rp, +1, cap=rp + a.pin_tip).translate((uH, zH)), -sw - g - lk / 2, sw + g + lk / 2)
-        return ks + pin
+        return ks - along_y(self.strap_hole_cs().translate((uH, zH)), -sw - g - lk - 1, sw + g + lk + 1)
 
     def strap_lid_cut_local(self):
-        """Room in the lid's flange chamfer for the strap's knuckle to turn."""
+        """Room in the lid's flange chamfer for the strap's knuckle to turn,
+        centred or resting down on its stubs, and the stubs' holes through
+        whatever of the lid they pass (the flange, where it reaches that
+        high)."""
         a = self.a
-        kr, sw, g = a.strap_kr, a.strap_w / 2, a.strap_gap
-        cyl = along_y(CrossSection.circle(kr + g, quality=SEG).translate((self.uH, self.zH)), -sw - g, sw + g)
-        return cyl ^ box(0, -sw - 2, -1, self.uH + kr + 2, sw + 2, self.Hh + 2)
+        kr, sw, g, lk = a.strap_kr, a.strap_w / 2, a.strap_gap, a.strap_lk
+        c0 = CrossSection.circle(kr + g, quality=SEG).translate((self.uH, self.zH))
+        room = along_y(CrossSection.batch_hull([c0, c0.translate((0, -self.s_play))]), -sw - g, sw + g)
+        room = room ^ box(0, -sw - 2, -1, self.uH + kr + 2, sw + 2, self.Hh + 2)
+        return room + along_y(self.strap_hole_cs().translate((self.uH, self.zH)), -sw - g - lk - 1, sw + g + lk + 1)
 
     def strap_base_cut_local(self):
         """Under the base flange at a strap: the chamfer is cut away so the
@@ -713,16 +744,18 @@ def check_straps(case, base, lid, problems):
     the lid must be pressed below its resting height on the uncompressed
     gasket) rises to the squeeze, plus the click, and no more."""
     a = case.a
-    zc, sq = case.zc, a.compress * a.cord_d
+    zc, sq, sp = case.zc, a.compress * a.cord_d, case.s_play
     closed = case.straps(0)
     lid_up = lid.translate((0, 0, zc))
-    ov = max(max((s.translate((0, 0, zc)) ^ base).volume(), (s.translate((0, 0, zc)) ^ lid_up).volume())
+    # a latched strap rests sp down on its stubs
+    ov = max(max((s.translate((0, 0, zc - sp)) ^ base).volume(), (s.translate((0, 0, zc - sp)) ^ lid_up).volume())
              for s in closed)
     if ov > 0.05:
         problems.append(f"a latch strap hits the case when latched (overlap {ov:.2f} mm3)")
     sw = 0.0
-    for deg in range(0, 91, 5):
-        sw = max(sw, max((s ^ lid).volume() for s in case.straps(deg)))
+    for deg in range(0, 91, 5):     # centred (as printed) and resting on its stubs
+        sw = max(sw, max(max((s ^ lid).volume(), (s.translate((0, 0, -sp)) ^ lid).volume())
+                         for s in case.straps(deg)))
     if sw > 0.05:
         problems.append(f"a latch strap hits the lid while swinging (overlap {sw:.2f} mm3)")
     # push-down profile at the first (front) strap, on a crop of the base
@@ -735,12 +768,12 @@ def check_straps(case, base, lid, problems):
     for deg in range(0, 41):
         sm = case.place(case.strap_pose(local, deg), site)
         lo, hi = zc - 0.6, rest
-        if (sm.translate((0, 0, hi)) ^ crop).volume() < 0.005:
+        if (sm.translate((0, 0, hi - sp)) ^ crop).volume() < 0.005:
             p = 0.0
         else:
             for _ in range(16):
                 mid = (lo + hi) / 2
-                if (sm.translate((0, 0, mid)) ^ crop).volume() < 0.005:
+                if (sm.translate((0, 0, mid - sp)) ^ crop).volume() < 0.005:
                     lo = mid
                 else:
                     hi = mid
@@ -755,7 +788,7 @@ def check_straps(case, base, lid, problems):
         problems.append(f"latching needs the lid pressed {peak:.2f} mm, more than squeeze + click")
     if free is None:
         problems.append("latch strap never clears the base rim within 40 degrees")
-    return (f"           straps: clear latched ({ov:.3f} mm3) and swinging ({sw:.3f} mm3); hook clears the rim "
+    return (f"           straps: play on the stubs {sp:.2f} mm; clear latched ({ov:.3f} mm3) and swinging ({sw:.3f} mm3); hook clears the rim "
             f"from {free} deg open; pressing needed {push[0]:.2f} mm latched, peak {peak:.2f} mm at the click")
 
 
@@ -850,7 +883,7 @@ def parse_args(argv=None):
     g.add_argument("--strap-wall-gap", dest="strap_wall_gap", type=float, default=0.8,
                    help="gap between a strap's knuckle and the lid wall")
     g.add_argument("--strap-pin-clear", dest="strap_pin_clear", type=float, default=None,
-                   help="gap round a strap's printed pin (default --pin-clear + 0.15)")
+                   help="gap round a strap's stub pins in their holes (default --pin-clear + 0.05)")
     g.add_argument("--bed-chamfer", dest="bed_chamfer", type=float, default=0.6,
                    help="45-degree bevel on the bed-side edges either side of each strap gap, "
                         "so the squashed first layer can't weld a strap shut (0: none)")
@@ -868,7 +901,7 @@ def parse_args(argv=None):
     if a.pin_clear is None:
         a.pin_clear = 0.45 if a.material == "petg" else 0.35
     if a.strap_pin_clear is None:
-        a.strap_pin_clear = round(a.pin_clear + 0.15, 3)
+        a.strap_pin_clear = round(a.pin_clear + 0.05, 3)
     a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
     return a
 

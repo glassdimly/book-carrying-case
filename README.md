@@ -99,8 +99,9 @@ it with `python explainer/inplace_guide.py`).
     The levers print separately (`…-sealed-levers.stl`, one file with all four).
   - `inplace`: **latch straps, printed in place.** The whole case, latches
     included, is one print with nothing to assemble and no screws. Each strap
-    hangs from a small hinge on the lid's top edge (a 3 mm pin printed with
-    the lid, inside an 8 mm knuckle). To close, swing the strap down: the
+    hangs from a small hinge on the lid's top edge: a 3 mm stub pin sticks
+    out of each side of the strap's 8 mm knuckle into a round hole in the lid
+    knuckle beside it. To close, swing the strap down: the
     hook at its foot slides under the base rim, a ramp on the hook pulls the
     lid down and squeezes the gasket by 20%, and a ridge on the hook clicks
     into a groove under the rim. To open, pull the tab at the foot of the
@@ -112,9 +113,19 @@ it with `python explainer/inplace_guide.py`).
     between them, the straps welded shut. Now the gap is 0.8 mm
     (`--strap-gap`), the edges on the bed either side of it have a 0.6 mm 45°
     bevel (`--bed-chamfer`), so the first layer has 2 mm, the strap knuckle
-    clears the lid wall by 0.8 mm (`--strap-wall-gap`), and the strap's pin
-    has 0.15 mm more room than the main hinge's (`--strap-pin-clear`). The
-    lid knuckles' webs run down the wall to the flange, to brace them.
+    clears the lid wall by 0.8 mm (`--strap-wall-gap`), and the lid knuckles'
+    webs run down the wall to the flange, to brace them.
+    The first print also had a 3 mm pin, part of the lid, bridging 15 mm
+    across the strap with 0.45 mm under it: PETG sags more than that over
+    a span that long. Now the pin is two stubs on the strap, each held at
+    one end and sticking out 5.3 mm, with 0.5 mm round them
+    (`--strap-pin-clear`, default `--pin-clear` + 0.05). Their holes are
+    round, not pointed: a hole that short bridges fine, and a pointed roof
+    would face the way the strap pulls. A latched strap rests at the bottom
+    of that play (0.75 mm), so the gasket would lift the lid that much
+    before the strap took hold, which on the first print left the gasket
+    squeezed only about 0.07 mm of the 0.52 mm. The hook is now raised by
+    the play, and the checks model the strap resting on its stubs.
 - **Hinge.** Either style. The gasket pushes the lid up until the hinge holes
   sit on the pin; the script works out how far that is from the holes' actual
   pointed shapes (0.99 mm in-place with the PETG gap, 0.85 mm with the PLA
@@ -218,7 +229,7 @@ divided by the number of books.
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
 | sealed: lever or strap too loose / too stiff to click | change `--detent` (0.3) |
-| sealed in-place: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.6 PETG, 0.5 PLA) |
+| sealed in-place: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.5 PETG, 0.4 PLA) |
 | hinge tears the wall when forced | keep the ribs (`--rib-t` 2.4); free a fused hinge with a little rocking, not one hard twist |
 | hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |
 | case too floppy when empty | raise `--floor` (1.6) to 2.0 |
