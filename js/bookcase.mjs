@@ -82,7 +82,7 @@ const OPTION_DEFAULTS = Object.freeze({
   detent: 0.3, screw_pilot_r: 1.3, screw_clear_r: 1.7,
   // sealed, print-in-place latch straps
   strap_w: 14.0, strap_t: 3.0, strap_kr: 4.0, strap_pin_d: 3.0, strap_lk: 4.5,
-  strap_tab: 5.0, strap_ramp_deg: 30.0, strap_gap: 0.8, strap_wall_gap: 0.8, strap_pin_clear: null,
+  strap_tab: 5.0, strap_detent: 0.5, strap_catch: 1.0, strap_ramp_deg: 30.0, strap_gap: 0.8, strap_wall_gap: 0.8, strap_pin_clear: null,
   bed_chamfer: 0.6,
 });
 
@@ -147,7 +147,7 @@ export const LIMITS = Object.freeze({
   lever_t: [2.0, 8.0], lever_len: [10, 40], detent: [0.1, 1.0], screw_pilot_r: [0.8, 2.5],
   screw_clear_r: [1.0, 2.5],
   strap_w: [6, 30], strap_t: [1.5, 6.0], strap_kr: [2.5, 8.0], strap_pin_d: [1.5, 8.0], strap_lk: [2.0, 10.0],
-  strap_tab: [2.0, 15.0], strap_ramp_deg: [10, 60], strap_gap: [0.2, 2.0], strap_wall_gap: [0.2, 2.0],
+  strap_tab: [2.0, 15.0], strap_detent: [0.1, 1.0], strap_catch: [0.2, 2.0], strap_ramp_deg: [10, 60], strap_gap: [0.2, 2.0], strap_wall_gap: [0.2, 2.0],
   strap_pin_clear: [0.1, 1.2], bed_chamfer: [0, 1.5],
 });
 export const MAX_STACK = 400;     // mm of books in the biggest case
@@ -230,8 +230,9 @@ export function validate(a) {
     if (a.screw_clear_r < a.screw_pilot_r) errs.push('screw_clear_r must be at least screw_pilot_r');
     // latch strap hook must fit under the flange (bookcase.py raises SystemExit otherwise)
     const s = a.compress * a.cord_d + 0.2;
-    const uRc = 0.5 + s / Math.tan(a.strap_ramp_deg * Math.PI / 180) + 0.4 + 0.45;
-    if (uRc + 0.45 + 0.3 > a.flange) errs.push("latch strap: hook doesn't fit under the flange; raise flange or strap_ramp_deg");
+    const rHalf = a.strap_detent + 0.2;
+    const uRc = 0.5 + s / Math.tan(a.strap_ramp_deg * Math.PI / 180) + 0.4 + rHalf;
+    if (uRc + rHalf + 0.3 + 0.3 > a.flange) errs.push("latch strap: hook doesn't fit under the flange; raise flange or strap_ramp_deg");
     if (a.strap_pin_d / 2 + a.pin_tip + a.strap_pin_clear + a.roof + 0.8 > a.strap_kr) {
       errs.push('strap_kr is too small for the strap pin and its hole');
     }
@@ -854,8 +855,11 @@ class Case {
     const u_tip = 0.5;
     this.u_tip = u_tip;
     this.u_f0 = u_tip + this.s_ramp / Math.tan(a.strap_ramp_deg * Math.PI / 180);
-    this.u_rc = this.u_f0 + 0.4 + 0.45;               // detent ridge centre
-    if (this.u_rc + 0.45 + 0.3 > Fw) {
+    // click ridge on the hook's top: 45-degree sides, a 0.4 mm flat top
+    this.r_half = a.strap_detent + 0.2;              // ridge half-width at its root
+    this.u_rc = this.u_f0 + 0.4 + this.r_half;        // ridge centre
+    this.c_half = this.r_half + 0.3;                  // the catch's V-notch: half-width at its mouth
+    if (this.u_rc + this.c_half + 0.3 > Fw) {
       throw new Error("latch strap: hook doesn't fit under the flange; raise --flange or --strap-ramp-deg");
     }
     this.z_hb = this.z_top - this.s_ramp - 2.0;       // hook's underside at the tip; it slopes down
@@ -889,8 +893,8 @@ class Case {
     const knuckle = teardrop(kr, +1).rotate(-90).intersect(CS.square([2 * kr, 4 * kr]).translate([-kr, -2 * kr]));
     let strap = alongY(knuckle.translate([uH, zH]), -sw, sw);
     strap = strap.add(box(this.u_plate, -sw, this.z_bot, uH + kr, sw, zH));
-    const d = a.detent, zt = this.z_top, s = this.s_ramp;
-    const r0 = this.u_rc - 0.45, r1 = this.u_rc + 0.45;
+    const d = a.strap_detent, zt = this.z_top, s = this.s_ramp;
+    const r0 = this.u_rc - this.r_half, r1 = this.u_rc + this.r_half;
     const hook = poly([[[this.u_tip, this.z_hb], [this.u_plate + 0.01, this.z_root], [this.u_plate + 0.01, zt],
                         [r1, zt], [r1 - d, zt + d], [r0 + d, zt + d], [r0, zt], [this.u_f0, zt],
                         [this.u_tip, zt - s]]]);
@@ -947,9 +951,10 @@ class Case {
     const hw = a.strap_w / 2 + 0.8;
     const zc_ = this.z_ceil;
     const room = box(0, -hw, zc_ - Fw - 1.5, Fw + 1, hw, zc_);
-    const dd = a.detent + 0.1;
-    const groove = poly([[[this.u_rc - 0.6, zc_ - 0.01], [this.u_rc + 0.6, zc_ - 0.01],
-                          [this.u_rc + 0.6 - dd, zc_ + dd], [this.u_rc - 0.6 + dd, zc_ + dd]]]);
+    const m = this.c_half;
+    const dd = Math.min(a.strap_catch, m - 0.05);     // a V-notch: no flat top to bridge
+    const groove = poly([[[this.u_rc - m, zc_ - 0.01], [this.u_rc + m, zc_ - 0.01],
+                          [this.u_rc + m - dd, zc_ + dd], [this.u_rc - m + dd, zc_ + dd]]]);
     return room.add(alongY(groove, -hw, hw));
   }
 
@@ -1328,7 +1333,7 @@ function checkStraps(c, base, lid, problems) {
   if (Math.abs(push[0] - sq) > 0.08) {
     problems.push(`latched strap squeezes the gasket ${fmtF(push[0], 2)} mm, designed ${fmtF(sq, 2)} mm`);
   }
-  if (peak > sq + a.detent + 0.15) {
+  if (peak > sq + a.strap_detent + 0.15) {
     problems.push(`latching needs the lid pressed ${fmtF(peak, 2)} mm, more than squeeze + click`);
   }
   if (free_ === null) problems.push('latch strap never clears the base rim within 40 degrees');
@@ -1470,6 +1475,127 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
   }
   for (const f of files) delete f._bed;
   return {files, problems, log: lines, failed: problems.length > 0};
+}
+
+// ------------------------------------------------------------ the web lab
+// For the website's case lab (not used by bookcase.py or the parity test):
+// plan() says which kinds of case fit the visitor's bed for their book, and
+// preview() gives one case's meshes to draw. Both skip the slow checks.
+
+/** Run fn() with the kernel set and every WASM object it makes freed after. */
+function withKernel(wasm, params, fn) {
+  if (!wasm || !wasm.Manifold || !wasm.CrossSection) throw new TypeError('pass the initialised manifold-3d module');
+  const errs = validate(params);
+  if (errs.length) throw new RangeError('invalid parameters: ' + errs.join('; '));
+  if (arenas.length) throw new Error('already running');
+  installTracking(wasm);
+  CS = wasm.CrossSection; M = wasm.Manifold;
+  arenas.push(new Set());
+  try {
+    return fn();
+  } finally {
+    freeArena(arenas.pop());
+    CS = null; M = null;
+  }
+}
+
+/** The parts of one case as they go on the bed, as generate() writes them. */
+function printedParts(c, mode) {
+  let [base, lid] = c.build(mode);
+  if (mode === 'inplace') {
+    if (c.sealed) lid = lid.add(union(c.straps(90)));
+    return [{part: 'inplace', m: toBed(base.add(c.openLid(lid, 180)))}];
+  }
+  const parts = [{part: 'base', m: toBed(base)}, {part: 'lid', m: toBed(lid.rotate([0, 180, 0]))},
+                 {part: 'hinge-pin', m: toBed(c.pinPrint())}];
+  if (c.sealed) parts.push({part: 'levers', m: toBed(c.leversPrint())});
+  return parts;
+}
+
+/**
+ * Which kinds of case fit: plain and sealed, two pieces and printed in place,
+ * built for the largest count in params.counts with regular walls (light
+ * walls are never bigger). Returns {plain: {pinned, inplace}, sealed: {...}},
+ * each {fits: ?boolean (null without params.bed), bed: smallest listed bed
+ * for its biggest part or null, size: [w, d] of its biggest part (mm)}.
+ */
+export function plan(wasm, params, {onProgress = null} = {}) {
+  return withKernel(wasm, params, () => {
+    const n = Math.max(...params.counts);
+    const out = {plain: {}, sealed: {}};
+    let done = 0;
+    for (const sealed of [false, true]) {
+      for (const mode of ['pinned', 'inplace']) {
+        if (onProgress) onProgress({done, total: 4});
+        scope(() => {
+          const a = defaults({...params, sealed, light: false, counts: [n]});
+          const c = new Case(a, n, mode);
+          let fits = a.bed ? true : null, worst = null, size = [0, 0];
+          for (const {m} of printedParts(c, mode)) {
+            const b = m.boundingBox();
+            const sz = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
+            const bed = smallestBed(m);
+            const area = bed ? bed[0] * bed[1] : Infinity;
+            const worstArea = worst === null ? -1 : (worst.bed ? worst.bed[0] * worst.bed[1] : Infinity);
+            if (area > worstArea) { worst = {bed}; size = sz; }
+            if (a.bed && !fitsBed(m, a.bed[0], a.bed[1])) fits = false;
+          }
+          const bed = worst.bed;
+          out[sealed ? 'sealed' : 'plain'][mode] = {
+            fits, bed: bed && {w: bed[0], d: bed[1], printer: bed[2]}, size: size.map(v => pyRound(v, 0)),
+          };
+        }, true);
+        done++;
+      }
+    }
+    return out;
+  });
+}
+
+function meshData(m, role) {
+  const mesh = m.getMesh(), np = mesh.numProp, vp = mesh.vertProperties;
+  const nv = vp.length / np, pos = new Float32Array(nv * 3);
+  for (let i = 0; i < nv; i++) {
+    pos[3 * i] = vp[np * i]; pos[3 * i + 1] = vp[np * i + 1]; pos[3 * i + 2] = vp[np * i + 2];
+  }
+  return {role, pos, tri: new Uint32Array(mesh.triVerts)};
+}
+
+/**
+ * Meshes of one case (params.counts[0] books, params.mode 'pinned' or
+ * 'inplace') to draw: {closed, open, printed}, each a list of
+ * {role: 'base'|'lid'|'hardware', pos: Float32Array xyz, tri: Uint32Array}.
+ * closed and open are in the case frame (z up, hinge along y at x < 0);
+ * printed lays the parts out side by side on the bed.
+ */
+export function preview(wasm, params, {openDeg = 110} = {}) {
+  return withKernel(wasm, params, () => {
+    const a = params, n = a.counts[0], mode = a.mode === 'inplace' ? 'inplace' : 'pinned';
+    const c = new Case(a, n, mode);
+    const [base, lid] = c.build(mode);
+    const hw = [];                                  // hinge pin, levers or straps
+    if (mode === 'pinned') hw.push(c.pinAssembled());
+    if (c.sealed && mode === 'pinned' && c.levers) hw.push(...c.levers);
+    const closed = [meshData(base, 'base'), meshData(lid, 'lid')];
+    const open = [meshData(base, 'base'), meshData(c.openLid(lid, openDeg), 'lid')];
+    if (mode === 'pinned') {
+      closed.push(meshData(union(hw), 'hardware'));
+      open.push(meshData(c.pinAssembled(), 'hardware'));
+    } else if (c.sealed) {
+      closed.push(meshData(union(c.straps(0)), 'hardware'));
+      open.push(meshData(c.openLid(union(c.straps(0)), openDeg), 'hardware'));
+    }
+    // as printed: in a row along x, 10 mm apart
+    const printed = [];
+    let x = 0;
+    for (const {part, m} of printedParts(c, mode)) {
+      const b = m.boundingBox();
+      printed.push(meshData(m.translate([x, 0, 0]), part === 'base' || part === 'inplace' ? 'base'
+                                                     : part === 'lid' ? 'lid' : 'hardware'));
+      x += b.max[0] - b.min[0] + 10;
+    }
+    return {closed, open, printed};
+  });
 }
 
 /** For tests and debugging only: run fn({Case, fitGauge, alongY, slab, ...})

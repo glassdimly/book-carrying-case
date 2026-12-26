@@ -433,8 +433,11 @@ class Case:
         u_tip = 0.5
         self.u_tip = u_tip
         self.u_f0 = u_tip + self.s_ramp / math.tan(math.radians(a.strap_ramp_deg))
-        self.u_rc = self.u_f0 + 0.4 + 0.45                # detent ridge centre
-        if self.u_rc + 0.45 + 0.3 > Fw:
+        # click ridge on the hook's top: 45-degree sides, a 0.4 mm flat top
+        self.r_half = a.strap_detent + 0.2                # ridge half-width at its root
+        self.u_rc = self.u_f0 + 0.4 + self.r_half         # ridge centre
+        self.c_half = self.r_half + 0.3                   # the catch's V-notch: half-width at its mouth
+        if self.u_rc + self.c_half + 0.3 > Fw:
             raise SystemExit("latch strap: hook doesn't fit under the flange; raise --flange or --strap-ramp-deg")
         self.z_hb = self.z_top - self.s_ramp - 2.0        # hook's underside at the tip; it slopes down
         self.z_root = self.z_top - 4.0                    # to here at the strap, so the root is thick
@@ -476,8 +479,8 @@ class Case:
         knuckle = (teardrop(kr, +1).rotate(-90) ^ CrossSection.square((2 * kr, 4 * kr)).translate((-kr, -2 * kr)))
         strap = along_y(knuckle.translate((uH, zH)), -sw, sw)
         strap = strap + box(self.u_plate, -sw, self.z_bot, uH + kr, sw, zH)
-        d, zt, s = a.detent, self.z_top, self.s_ramp
-        r0, r1 = self.u_rc - 0.45, self.u_rc + 0.45
+        d, zt, s = a.strap_detent, self.z_top, self.s_ramp
+        r0, r1 = self.u_rc - self.r_half, self.u_rc + self.r_half
         hook = CrossSection([[(self.u_tip, self.z_hb), (self.u_plate + 0.01, self.z_root), (self.u_plate + 0.01, zt),
                               (r1, zt), (r1 - d, zt + d), (r0 + d, zt + d), (r0, zt), (self.u_f0, zt),
                               (self.u_tip, zt - s)]])
@@ -529,14 +532,17 @@ class Case:
     def strap_base_cut_local(self):
         """Under the base flange at a strap: the chamfer is cut away so the
         hook fits under a flat ledge (it prints as a bridge between the
-        chamfer either side), with a groove in it for the detent ridge."""
+        chamfer either side), with the catch in it: a 45-degree V-notch
+        (--strap-catch deep) that the hook's ridge drops into. A V has no
+        flat top to bridge, so it prints as cut instead of sagging shut."""
         a, Fw = self.a, self.Fw
         hw = a.strap_w / 2 + 0.8
         zc_ = self.z_ceil
         room = box(0, -hw, zc_ - Fw - 1.5, Fw + 1, hw, zc_)
-        dd = a.detent + 0.1
-        groove = CrossSection([[(self.u_rc - 0.6, zc_ - 0.01), (self.u_rc + 0.6, zc_ - 0.01),
-                                (self.u_rc + 0.6 - dd, zc_ + dd), (self.u_rc - 0.6 + dd, zc_ + dd)]])
+        m = self.c_half
+        dd = min(a.strap_catch, m - 0.05)
+        groove = CrossSection([[(self.u_rc - m, zc_ - 0.01), (self.u_rc + m, zc_ - 0.01),
+                                (self.u_rc + m - dd, zc_ + dd), (self.u_rc - m + dd, zc_ + dd)]])
         return room + along_y(groove, -hw, hw)
 
     def strap_pose(self, m, deg):
@@ -836,7 +842,7 @@ def check_straps(case, base, lid, problems):
     peak = max(push)
     if abs(push[0] - sq) > 0.08:
         problems.append(f"latched strap squeezes the gasket {push[0]:.2f} mm, designed {sq:.2f} mm")
-    if peak > sq + a.detent + 0.15:
+    if peak > sq + a.strap_detent + 0.15:
         problems.append(f"latching needs the lid pressed {peak:.2f} mm, more than squeeze + click")
     if free is None:
         problems.append("latch strap never clears the base rim within 40 degrees")
@@ -938,6 +944,8 @@ def parse_args(argv=None):
     g.add_argument("--strap-pin-d", dest="strap_pin_d", type=float, default=3.0, help="strap hinge pin diameter (printed with the lid)")
     g.add_argument("--strap-lk", dest="strap_lk", type=float, default=4.5, help="length of each lid knuckle beside a strap")
     g.add_argument("--strap-tab", dest="strap_tab", type=float, default=5.0, help="pull tab below the hook")
+    g.add_argument("--strap-detent", dest="strap_detent", type=float, default=0.5, help="height of the click ridge on a strap's hook")
+    g.add_argument("--strap-catch", dest="strap_catch", type=float, default=1.0, help="depth of the V-notch under the base rim that the ridge drops into")
     g.add_argument("--strap-ramp-deg", dest="strap_ramp_deg", type=float, default=30.0, help="slope of the ramp on the hook's tip")
     g.add_argument("--strap-gap", dest="strap_gap", type=float, default=0.8,
                    help="gap between a strap and the lid knuckles beside it (and round its knuckle)")

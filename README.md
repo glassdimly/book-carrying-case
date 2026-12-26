@@ -126,6 +126,13 @@ it with `python explainer/inplace_guide.py`).
     before the strap took hold, which on the first print left the gasket
     squeezed only about 0.07 mm of the 0.52 mm. The hook is now raised by
     the play, and the checks model the strap resting on its stubs.
+    On the first print the catch under the base rim had no indentation you
+    could see: its groove was 0.4 mm deep, cut into a ledge that prints as a
+    bridge, so it sagged away. The catch is now a 45° V-notch 1 mm deep and
+    2 mm wide (`--strap-catch`), which needs no bridge at its top, and the
+    hook's ridge is 0.5 mm tall (`--strap-detent`; `--detent` is the
+    levers'). Latching now takes about 1 mm of press on the lid instead of
+    0.75 mm; the notch leaves 1.2 mm of plastic under the gasket groove.
 - **Hinge.** Either style. The gasket pushes the lid up until the hinge holes
   sit on the pin; the script works out how far that is from the holes' actual
   pointed shapes (0.99 mm in-place with the PETG gap, 0.85 mm with the PLA
@@ -254,7 +261,8 @@ divided by the number of books.
 | pinned: clip won't snap on, or falls off | lower or raise `--clip-snap` (0.25) |
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
-| sealed: lever or strap too loose / too stiff to click | change `--detent` (0.3) |
+| sealed: lever too loose / too stiff to click | change `--detent` (0.3) |
+| sealed in-place: strap too loose / too stiff to click | change `--strap-detent` (0.5); the notch it drops into is `--strap-catch` (1.0) |
 | sealed in-place: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.5 PETG, 0.4 PLA) |
 | hinge tears the wall when forced | keep the ribs (`--rib-t` 2.4); free a fused hinge with a little rocking, not one hard twist |
 | hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |
