@@ -126,6 +126,16 @@ class Case:
         self.ax = -self.back - (a.knuckle_r + a.knuckle_gap)   # hinge axis x (z = 0)
         self.ri = max(a.corner_r - w, 0.5)               # inside corner radius
         self.neck_r = a.pin_d / 2 - 0.8                  # printed rod: groove for the clip
+        # --carry: a strap loop at each end of the hinge side of the base; the
+        # hinge starts after them
+        self.inset = a.hinge_inset
+        if a.carry:
+            self.carry_y0 = self.ri                      # where the hinge wall's outer face is straight
+            self.carry_len = a.carry_w + 2 * a.carry_post
+            self.inset = max(a.hinge_inset, self.carry_y0 + self.carry_len + 2.0)
+            if self.Li - 2 * self.inset < 30:
+                raise SystemExit(f"--carry: the book is too short for strap loops and a hinge; it needs a height "
+                                 f"of at least {math.ceil(2 * self.inset + 30 - 2 * a.clear_xy)} mm (or a smaller --carry-w)")
         # unsealed: the lid wall beside the lip's notch keeps at least 0.95 mm
         # (what a 2.4 mm wall leaves); thinner walls get a band outside the lid
         # at the seam to make it up
@@ -231,7 +241,7 @@ class Case:
     def hinge(self, mode):
         a = self.a
         Li, ax = self.Li, self.ax
-        y0, y1 = a.hinge_inset, Li - a.hinge_inset
+        y0, y1 = self.inset, Li - self.inset
         g = a.knuckle_gap
         k = 5 if (y1 - y0) > 100 else 3
         s = (y1 - y0 - (k - 1) * g) / k
@@ -548,7 +558,7 @@ class Case:
         groove for the snap clip at the +y end. Flat underside so it prints
         lying down, which puts its layers along its length."""
         a = self.a
-        r, y0, y1, e = a.pin_d / 2, a.hinge_inset, self.Li - a.hinge_inset, a.end_gap
+        r, y0, y1, e = a.pin_d / 2, self.inset, self.Li - self.inset, a.end_gap
         floor = CrossSection.square((40, 40)).translate((-20, -(r - a.pin_flat)))
         g0, g1 = y1 + e, y1 + e + a.clip_t + 0.3          # groove
         rod = along_y(CrossSection.circle(r, quality=SEG) ^ floor, y0 - e, g1 + 1.0)
@@ -567,8 +577,8 @@ class Case:
     def pin_assembled(self):
         """Rod and clip where they sit in the closed case (base frame)."""
         a = self.a
-        clip = along_y(self.clip_local(), self.Li - a.hinge_inset + a.end_gap + 0.15,
-                       self.Li - a.hinge_inset + a.end_gap + 0.15 + a.clip_t)
+        clip = along_y(self.clip_local(), self.Li - self.inset + a.end_gap + 0.15,
+                       self.Li - self.inset + a.end_gap + 0.15 + a.clip_t)
         return (self.pin_local() + clip).translate((self.ax, 0, 0))
 
     def pin_print(self):
@@ -603,10 +613,41 @@ class Case:
         gm, r = self.g_mid, self.ri + self.g_mid
         return 2 * (self.Wi + self.Li + 4 * gm) - (8 - 2 * math.pi) * r
 
+    # ---- strap loops (--carry)
+    def carry_t(self):
+        """Loop thickness: --carry-t, kept 1 mm below the hinge knuckles."""
+        return min(self.a.carry_t, self.Hh - self.a.knuckle_r - 1.0)
+
+    def carry_slot_box(self, y0):
+        """The slot of the loop that starts at y0 (base frame): beside the
+        rim, --carry-w along the hinge, --carry-slot across."""
+        a, B, Hh = self.a, self.back, self.Hh
+        ys = y0 + a.carry_post
+        r = min(1.5, a.carry_slot / 2 - 0.01)
+        return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), -Hh - 1, -Hh + self.carry_t() + 1)
+
+    def carry_lugs(self):
+        """A strap loop at each end of the hinge side of the base: a flat bar
+        standing out from the hinge wall, flush with the floor so it prints on
+        the bed, with a slot beside the rim. It is the floor panel carried on
+        past the wall, so a strap's pull runs along the panel. 25 mm webbing
+        threads through the slot, or a bag strap's snap hook clips round the
+        bar. Worn, the case hangs hinge up, so the lid hangs closed. The loop
+        stays inside the knuckles' reach (no bigger bed) and clear of the open
+        lid when printed in place."""
+        a, B, Hh = self.a, self.back, self.Hh
+        x_out = -B - a.carry_slot - a.carry_bar
+        y0, L = self.carry_y0, self.carry_len
+        lug = slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + self.carry_t())
+        lug = lug - self.carry_slot_box(y0)
+        return lug + lug.mirror((0, 1, 0)).translate((0, self.Li, 0))
+
     # ---- assembly
     def build(self, mode):
         base, lid = self.shells()
         bk, lk = self.hinge(mode)
+        if self.a.carry:
+            base = base + self.carry_lugs()
         if self.sealed and mode == "inplace":
             bcut, lcut, sk = self.strap_latch()
             return (base + bk) - self.groove_cut - bcut, (lid - lcut) + lk + sk
@@ -724,6 +765,17 @@ def check(case, base, lid, mode, log):
     bk = case.books()
     if (bk ^ base).volume() > 0.01 or (bk ^ lid).volume() > 0.01:
         problems.append("books intersect the case")
+    if case.a.carry:
+        # the strap passes through the slot and folds round the bar: keep the
+        # slot, and 2 mm above the loop over it, clear of everything
+        lt = case.carry_t()
+        room = union([case.carry_slot_box(y) for y in (case.carry_y0, case.Li - case.carry_y0 - case.carry_len)])
+        room = room ^ box(-500, -500, -case.Hh, 500, 500, -case.Hh + lt + 2.0)
+        others = base + lid
+        if mode == "pinned":
+            others = others + case.pin_assembled()
+        if (room ^ others).volume() > 0.01:
+            problems.append(f"something blocks a strap loop's slot ({(room ^ others).volume():.2f} mm3)")
     msg = f"    check: lid swings 0-180 deg clear (worst overlap {worst:.3f} mm3), books fit"
     if straps:
         msg += "\n" + check_straps(case, base, lid, problems)
@@ -810,6 +862,9 @@ def parse_args(argv=None):
                         "1.2 mm sealed walls (1.6 unsealed); files get '-light' in their names")
     p.add_argument("--bed", type=lambda v: tuple(float(x) for x in v.lower().split("x")), default=None,
                    metavar="WxD", help="your printer's bed, e.g. 220x220: notes any file that won't fit it")
+    p.add_argument("--carry", action="store_true",
+                   help="add a strap loop at each end of the hinge side, for a shoulder strap; "
+                        "files get '-carry' in their names")
     p.add_argument("--material", choices=["petg", "pla"], default="petg",
                    help="sets the weight estimate and the default printed-hinge gap (PETG sticks to itself more)")
     g = p.add_argument_group("fit (mm)")
@@ -845,6 +900,12 @@ def parse_args(argv=None):
     g.add_argument("--clip-t", dest="clip_t", type=float, default=1.6, help="pinned: thickness of the snap clip")
     g.add_argument("--clip-snap", dest="clip_snap", type=float, default=0.25, help="pinned: how much narrower the clip's mouth is than the groove (each side)")
     g.add_argument("--end-gap", dest="end_gap", type=float, default=0.3, help="pinned: gap between the head or clip and the end knuckle")
+    g = p.add_argument_group("strap loops, --carry (mm)")
+    g.add_argument("--carry-w", dest="carry_w", type=float, default=26.0, help="slot length: the strap's width + 1 (25 mm webbing)")
+    g.add_argument("--carry-slot", dest="carry_slot", type=float, default=5.0, help="slot width, for the strap or a snap hook")
+    g.add_argument("--carry-bar", dest="carry_bar", type=float, default=5.0, help="width of the bar the strap wraps round")
+    g.add_argument("--carry-t", dest="carry_t", type=float, default=6.0, help="loop thickness (kept 1 mm below the hinge knuckles)")
+    g.add_argument("--carry-post", dest="carry_post", type=float, default=5.0, help="solid length either end of the slot")
     g = p.add_argument_group("snap latch, unsealed (mm)")
     g.add_argument("--tab-t", dest="tab_t", type=float, default=1.8, help="tab thickness")
     g.add_argument("--tab-w", dest="tab_w", type=float, default=24.0)
@@ -907,7 +968,7 @@ def parse_args(argv=None):
 
 
 def variant_name(a):
-    return ("sealed" if a.sealed else "plain") + ("-light" if a.light else "")
+    return ("sealed" if a.sealed else "plain") + ("-light" if a.light else "") + ("-carry" if a.carry else "")
 
 
 def generate(a, out_for, log=print):

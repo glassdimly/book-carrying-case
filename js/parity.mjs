@@ -42,6 +42,10 @@ SETS.push({id: 'odd-110x178x12-n3-pla', args: ['--width', '110', '--height', '17
   '--mode', 'both', '--material', 'pla', '--name', 'odd-a']});
 SETS.push({id: 'odd-216x279x30-n2-sealed-cord-bed220', args: ['--width', '216', '--height', '279', '--thickness', '30',
   '--counts', '2', '--mode', 'both', '--sealed', '--bed', '220x220', '--name', 'odd-b']});
+// strap loops: Thinspace plain and sealed, both modes
+SETS.push({id: 'thinspace-carry', args: [...THIN, '--counts', '1,3', '--mode', 'both', '--carry']});
+SETS.push({id: 'thinspace-sealed-light-carry', args: [...THIN, '--counts', '2', '--mode', 'both', '--carry', '--sealed',
+  '--light', '--gasket', 'tpu']});
 // hinge ribs and strap bevels off, strap gaps changed
 SETS.push({id: 'odd-sealed-noribs-gaps', args: [...COUPON, '--mode', 'inplace', '--sealed', '--rib-t', '0',
   '--bed-chamfer', '0', '--strap-gap', '0.6', '--strap-wall-gap', '0.5', '--strap-pin-clear', '0.5']});
@@ -66,7 +70,7 @@ SETS.push({id: 'thinspace-inches-plain-inplace', args: ['--width', '5.25', '--he
 /** bookcase.py CLI args -> defaults() input (the same names as argparse dests). */
 function argsToParams(args) {
   const p = {};
-  const flags = new Set(['--sealed', '--light']);
+  const flags = new Set(['--sealed', '--light', '--carry']);
   for (let i = 0; i < args.length; i++) {
     const k = args[i];
     if (flags.has(k)) { p[k.slice(2)] = true; continue; }

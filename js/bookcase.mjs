@@ -61,6 +61,7 @@ const OPTION_DEFAULTS = Object.freeze({
   gasket: 'cord',                                 // cord | tpu
   name: 'book',
   light: false,
+  carry: false,                                   // strap loops for a shoulder strap
   bed: null,                                      // your printer's bed [w, d], or null
   material: 'petg',                               // petg | pla
   // fit
@@ -71,6 +72,8 @@ const OPTION_DEFAULTS = Object.freeze({
   knuckle_r: 5.5, knuckle_gap: 0.5, hinge_inset: 3.0, rib_t: 2.4, rib_spacing: 20.0, pin_d: 5.0, pin_tip: 0.25,
   pin_clear: null, roof: 0.6, pin_r_base: 2.65, pin_r_lid: 2.85, pin_flat: 0.4,
   head_r: 5.0, head_t: 2.0, clip_t: 1.6, clip_snap: 0.25, end_gap: 0.3,
+  // strap loops (carry)
+  carry_w: 26.0, carry_slot: 5.0, carry_bar: 5.0, carry_t: 6.0, carry_post: 5.0,
   // snap latch, unsealed
   tab_t: 1.8, tab_w: 24.0, tab_window_w: 16.0, tab_gap: 0.4, tab_flex: 16.0, engage: 1.0, end_tab_pull: 0.8,
   // sealed
@@ -136,6 +139,7 @@ export const LIMITS = Object.freeze({
   pin_tip: [0, 1.0], pin_clear: [0.1, 1.0], roof: [0, 2.0], pin_r_base: [1.5, 6.5], pin_r_lid: [1.5, 7.0],
   pin_flat: [0, 1.0], head_r: [2.5, 12.0], head_t: [1.0, 5.0], clip_t: [0.8, 4.0], clip_snap: [0, 0.6],
   end_gap: [0.1, 1.0],
+  carry_w: [10, 60], carry_slot: [3, 12], carry_bar: [3, 12], carry_t: [3, 15], carry_post: [3, 15],
   tab_t: [1.0, 4.0], tab_w: [8, 60], tab_window_w: [4, 56], tab_gap: [0.1, 2.0], tab_flex: [6, 40],
   engage: [0.3, 3.0], end_tab_pull: [0, 3.0],
   cord_d: [1.0, 6.0], compress: [0.05, 0.4], groove_w_factor: [1.05, 2.0], tongue_h: [0.5, 4.0],
@@ -201,7 +205,15 @@ export function validate(a) {
   const neck = r - 0.8;
   if (neck - a.clip_snap < 0.3) errs.push('clip_snap is too big for the pin: the clip mouth closes up');
   if (a.head_r < r + 1.0) errs.push('head_r must be at least pin_d/2 + 1');
-  const hingeLen = Li - 2 * a.hinge_inset;
+  // strap loops sit at the ends of the hinge side; the hinge starts after them
+  let inset = a.hinge_inset;
+  if (a.carry) {
+    inset = Math.max(inset, Math.max(a.corner_r - a.wall, 0.5) + a.carry_w + 2 * a.carry_post + 2.0);
+    if (Li - 2 * inset < 30) {
+      errs.push(`strap loops need a book at least ${Math.ceil(2 * inset + 30 - 2 * a.clear_xy)} mm tall (or a smaller carry_w)`);
+    }
+  }
+  const hingeLen = Li - 2 * inset;
   const k = hingeLen > 100 ? 5 : 3;
   if ((hingeLen - (k - 1) * a.knuckle_gap) / k < 3.0) errs.push('hinge_inset leaves the hinge knuckles under 3 mm long');
   if (a.corner_r > Math.min(Wi, Li) / 4) errs.push('corner_r must be at most a quarter of the inside width');
@@ -238,7 +250,7 @@ export function validate(a) {
 }
 
 export function variantName(a) {
-  return (a.sealed ? 'sealed' : 'plain') + (a.light ? '-light' : '');
+  return (a.sealed ? 'sealed' : 'plain') + (a.light ? '-light' : '') + (a.carry ? '-carry' : '');
 }
 
 // ------------------------------------------------- Python-compatible format
@@ -529,6 +541,17 @@ class Case {
     this.ax = -this.back - (a.knuckle_r + a.knuckle_gap);   // hinge axis x (z = 0)
     this.ri = Math.max(a.corner_r - w, 0.5);       // inside corner radius
     this.neck_r = a.pin_d / 2 - 0.8;               // printed rod: groove for the clip
+    // carry: a strap loop at each end of the hinge side of the base; the
+    // hinge starts after them
+    this.inset = a.hinge_inset;
+    if (a.carry) {
+      this.carry_y0 = this.ri;                     // where the hinge wall's outer face is straight
+      this.carry_len = a.carry_w + 2 * a.carry_post;
+      this.inset = Math.max(a.hinge_inset, this.carry_y0 + this.carry_len + 2.0);
+      if (this.Li - 2 * this.inset < 30) {
+        throw new Error(`--carry: the book is too short for strap loops and a hinge; it needs a height of at least ${Math.ceil(2 * this.inset + 30 - 2 * a.clear_xy)} mm (or a smaller --carry-w)`);
+      }
+    }
     // unsealed: the lid wall beside the lip's notch keeps at least 0.95 mm
     this.band = a.sealed ? 0.0 : Math.max(0.0, pyRound(0.95 - (w / 2 - a.lip_clear), 3));
     if (a.sealed) {
@@ -634,7 +657,7 @@ class Case {
   hinge(mode) {
     const a = this.a;
     const Li = this.Li, ax = this.ax;
-    const y0 = a.hinge_inset, y1 = Li - a.hinge_inset;
+    const y0 = this.inset, y1 = Li - this.inset;
     const g = a.knuckle_gap;
     const k = (y1 - y0) > 100 ? 5 : 3;
     const s = (y1 - y0 - (k - 1) * g) / k;
@@ -950,7 +973,7 @@ class Case {
   /** Printed hinge rod on the y axis, head at -y, clip groove at +y. */
   pinLocal() {
     const a = this.a;
-    const r = a.pin_d / 2, y0 = a.hinge_inset, y1 = this.Li - a.hinge_inset, e = a.end_gap;
+    const r = a.pin_d / 2, y0 = this.inset, y1 = this.Li - this.inset, e = a.end_gap;
     const floor = CS.square([40, 40]).translate([-20, -(r - a.pin_flat)]);
     const g0 = y1 + e, g1 = y1 + e + a.clip_t + 0.3;          // groove
     const rod = alongY(CS.circle(r, SEG).intersect(floor), y0 - e, g1 + 1.0);
@@ -971,8 +994,8 @@ class Case {
   /** Rod and clip where they sit in the closed case (base frame). */
   pinAssembled() {
     const a = this.a;
-    const clip = alongY(this.clipLocal(), this.Li - a.hinge_inset + a.end_gap + 0.15,
-                        this.Li - a.hinge_inset + a.end_gap + 0.15 + a.clip_t);
+    const clip = alongY(this.clipLocal(), this.Li - this.inset + a.end_gap + 0.15,
+                        this.Li - this.inset + a.end_gap + 0.15 + a.clip_t);
     return this.pinLocal().add(clip).translate([this.ax, 0, 0]);
   }
 
@@ -1015,8 +1038,37 @@ class Case {
   }
 
   // ---- assembly
+  // ---- strap loops (carry; see bookcase.py)
+  /** Loop thickness: carry_t, kept 1 mm below the hinge knuckles. */
+  carryT() {
+    return Math.min(this.a.carry_t, this.Hh - this.a.knuckle_r - 1.0);
+  }
+
+  /** The slot of the loop that starts at y0 (base frame). */
+  carrySlotBox(y0) {
+    const a = this.a, B = this.back, Hh = this.Hh;
+    const ys = y0 + a.carry_post;
+    const r = Math.min(1.5, a.carry_slot / 2 - 0.01);
+    return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), -Hh - 1, -Hh + this.carryT() + 1);
+  }
+
+  /** A strap loop at each end of the hinge side of the base. */
+  carryLugs() {
+    const a = this.a, B = this.back, Hh = this.Hh;
+    const x_out = -B - a.carry_slot - a.carry_bar;
+    const y0 = this.carry_y0, L = this.carry_len;
+    let lug = slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + this.carryT());
+    lug = lug.subtract(this.carrySlotBox(y0));
+    return lug.add(lug.mirror([0, 1, 0]).translate([0, this.Li, 0]));
+  }
+
   build(mode) {
-    const [base, lid] = this.shells();
+    let [base, lid] = this.shells();
+    if (this.a.carry) {
+      const old = base;
+      base = base.add(this.carryLugs());
+      free(old);
+    }
     const [bk, lk] = this.hinge(mode);
     if (this.sealed && mode === 'inplace') {
       const [bcut, lcut, sk] = this.strapLatch();
@@ -1184,6 +1236,24 @@ function check(c, base, lid, mode, log) {
   if (worst > 0.5) problems.push(`lid hits base while swinging (overlap ${fmtF(worst, 2)} mm3)`);
   const bk = c.books();
   if (tempVol(bk.intersect(base)) > 0.01 || tempVol(bk.intersect(lid)) > 0.01) problems.push('books intersect the case');
+  if (c.a.carry) {
+    // the strap passes through the slot and folds round the bar: keep the
+    // slot, and 2 mm above the loop over it, clear of everything
+    const lt = c.carryT();
+    const slots = [c.carrySlotBox(c.carry_y0), c.carrySlotBox(c.Li - c.carry_y0 - c.carry_len)];
+    const su = union(slots), cb = box(-500, -500, -c.Hh, 500, 500, -c.Hh + lt + 2.0);
+    const room = su.intersect(cb);
+    free(slots, su, cb);
+    let others = base.add(lid);
+    if (mode === 'pinned') {
+      const pa = c.pinAssembled(), o2 = others.add(pa);
+      free(pa, others);
+      others = o2;
+    }
+    const v = tempVol(room.intersect(others));
+    if (v > 0.01) problems.push(`something blocks a strap loop's slot (${fmtF(v, 2)} mm3)`);
+    free(room, others);
+  }
   let msg = `    check: lid swings 0-180 deg clear (worst overlap ${fmtF(worst, 3)} mm3), books fit`;
   if (straps) {
     msg += '\n' + checkStraps(c, base, lid, problems);
