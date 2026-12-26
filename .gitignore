@@ -3,3 +3,7 @@ __pycache__/
 explainer/scene.json
 explainer/book-case-guide.jpg
 explainer/inplace-sealed-guide.jpg
+*.3mf
+thinspace/START-HERE.md
+test-pieces/START-HERE.md
+manifest.json

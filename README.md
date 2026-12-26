@@ -1,5 +1,36 @@
 # Book case generator
 
+**Just want to print one?** Open `thinspace/START-HERE.md`: it says which
+file to print for your printer, and every file's size, bed and weight. Test
+pieces are in `test-pieces/` (its own `START-HERE.md`).
+
+## What's here
+
+| Path | What |
+|---|---|
+| `bookcase.py` | the generator: one book size in, cases out |
+| `catalog.py` | builds the whole organized set for one book (every style, both ways of printing) |
+| `thinspace/` | the set for *Thinspace*, laid out by printer size (below) |
+| `test-pieces/` | the same set for a small 40 × 60 × 20 mm block, to test hinges and latches |
+| `explainer/` | picture guides to the parts |
+
+Each set is laid out like this:
+
+```
+thinspace/
+  START-HERE.md            which file to print
+  thinspace-fit-gauge.stl  print first: a book that drops in fits every case
+  two-piece-standard-bed/  base and lid print separately, joined by a printed pin
+    plain/  plain-light/  sealed/  sealed-light/
+  print-in-place-big-bed/  one print, already hinged (needs about 300 x 300 mm or more)
+    plain/  plain-light/  sealed/  sealed-light/
+```
+
+Files are named `<name>-<N>book-<style>-<part>.stl` (part: `inplace`, `base`
+or `lid`). Parts that are the same for every count drop the count:
+`<name>-<style>-hinge-pin.stl`, `-levers.stl`, `-gasket-tpu.stl`. Generated
+files (STLs, `START-HERE.md`, `manifest.json`) are not in git: rebuild them.
+
 `bookcase.py` makes 3D-printable clamshell cases for 1 to N paperbacks of any
 size. You give it one book's width, height and thickness, and it writes an STL
 for each count you ask for.
@@ -17,8 +48,8 @@ for each count you ask for.
 
 | `--mode` | Files | How it works |
 |---|---|---|
-| `inplace` (default) | `…-inplace.stl` (sealed: `…-sealed-inplace.stl`) | One print: base and lid lie side by side, open flat, already hinged. A solid 5 mm pin, printed as part of the base, runs through every knuckle, so nothing needs assembling. The pin's underside comes to a 45-degree point and the lid holes have pointed roofs, so it prints without supports. Needs a bed about 2 × case width + 15 mm wide. |
-| `pinned` | `…-base.stl`, `…-lid.stl`, `…-pin.stl` | Base and lid each print on their back. The pin file is a printed 5 mm hinge rod, lying flat, with a head on one end, plus two snap clips (one spare). Push the rod through the knuckles from the head end, then press a clip sideways onto the groove at the far end. The head and the clip stop it sliding out either way; lever the clip off with a small screwdriver to take it apart. Use this when the open case doesn't fit the bed. |
+| `inplace` (default) | `…-inplace.stl` | One print: base and lid lie side by side, open flat, already hinged. A solid 5 mm pin, printed as part of the base, runs through every knuckle, so nothing needs assembling. The pin's underside comes to a 45-degree point and the lid holes have pointed roofs, so it prints without supports. Needs a bed about 2 × case width + 15 mm wide. |
+| `pinned` | `…-base.stl`, `…-lid.stl`, `…-hinge-pin.stl` | Base and lid each print on their back. The pin file is a printed 5 mm hinge rod, lying flat, with a head on one end, plus two snap clips (one spare). Push the rod through the knuckles from the head end, then press a clip sideways onto the groove at the far end. The head and the clip stop it sliding out either way; lever the clip off with a small screwdriver to take it apart. Use this when the open case doesn't fit the bed. |
 | `both` | all of the above | |
 
 The knuckles are 11 mm across (`--knuckle-r 5.5`) round a 5 mm pin
@@ -47,7 +78,7 @@ it with `python explainer/inplace_guide.py`).
     gasket by 20%, then a ridge drops into a groove: the click. Opening means
     turning the lever back over the ridge, so it can't shake loose. The ramp
     is shallower than the friction angle, so the gasket can't push it open.
-    The levers print separately (`…-sealed-levers.stl`).
+    The levers print separately (`…-sealed-levers.stl`, one file with all four).
   - `inplace`: **latch straps, printed in place.** The whole case, latches
     included, is one print with nothing to assemble and no screws. Each strap
     hangs from a small hinge on the lid's top edge (a 3 mm pin printed with
@@ -91,21 +122,30 @@ base with water and leave it overnight.
 
 ```sh
 python3 -m venv ~/.venvs/cad && ~/.venvs/cad/bin/pip install manifold3d trimesh numpy
+# the whole organized set for one book (all styles, both ways of printing), into a new folder
+~/.venvs/cad/bin/python catalog.py --name thinspace --width 133.35 --height 203.2 \
+    --thickness 24.64 --out thinspace
+~/.venvs/cad/bin/python catalog.py --coupon --out test-pieces      # the test pieces
+# or one style at a time, all files in one folder
 ~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
-    --counts 1,2,3,4,5 --mode both --name thinspace --out thinspace
+    --counts 1,2,3,4,5 --mode both --name thinspace --out stl
 # sealed: --mode inplace gives one print with printed latch straps,
 # --mode pinned gives base, lid, rod and levers, --mode both gives both
 ~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
-    --counts 1,2,3,4,5 --mode both --sealed --name thinspace --out thinspace
-# the same, lighter (thinner walls and panels, same size, hinges and latches)
-~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
-    --counts 1,2,3,4,5 --mode both --sealed --light --name thinspace --out thinspace
+    --counts 1 --mode both --sealed --light --bed 220x220 --name thinspace --out stl
 ```
 
-The run lists the inside and outside size of each case and the bed footprint.
-It also checks each design: the lid swings from closed to flat open without
-touching the base, the in-place print comes out as two separate bodies, and
-the books fit. It exits with status 1 if any check fails.
+`catalog.py` passes any other option on to `bookcase.py` (e.g.
+`--material pla`), and `--zips DIR` also writes one zip per folder, each with
+the fit gauge and guide inside.
+
+The run lists the inside and outside size of each case, and for every file
+its size, weight if printed solid, and the smallest common printer bed it
+fits (turned to any angle, 2 mm clear each side). `--bed 220x220` adds a note
+for any file that won't fit your bed. It also checks each design: the lid
+swings from closed to flat open without touching the base, the in-place
+print comes out as separate bodies, and the books fit. It exits with status
+1 if any check fails.
 
 ### Measure your book first
 
@@ -145,17 +185,13 @@ Run `--help` for every option.
 
 ## Print first
 
-1. `test-coupon/test-coupon-case-1book-inplace.stl`: a tiny case for a
-   40 × 60 × 20 mm "book", about 38 g. It tests the hinge and latch on your
-   printer before you spend 200 to 420 g on a real case.
-   `test-coupon-case-1book-sealed-*.stl` does the same for the sealed
-   design (gasket groove, levers, printed hinge rod and clip), about 52 g,
-   and `test-coupon-case-1book-sealed-inplace.stl` for the all-in-one
-   sealed print (both hinges and all four straps), about 59 g
-   (`test-coupon-case-1book-sealed-light-inplace.stl` for the light one;
-   `test-coupon-case-1book-light-inplace.stl` is the plain light one, 26 g).
-2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint.
-   Drop a book into it to check width and height.
+1. `test-pieces/`: tiny cases for a 40 × 60 × 20 mm block, in every style,
+   laid out like the full set. They test the hinge and latch on your printer
+   before you spend 150 to 400 g on a real case. Plain in-place is about
+   38 g (26 g light), sealed in-place about 59 g, sealed two-piece about 52 g.
+2. `<name>-fit-gauge.stl`: a 3 mm frame with the case's inside footprint
+   (with the roundest inside corner of any style, so a book that drops in
+   fits them all). Drop a book into it to check width and height.
 
 Suggested slicer settings: 0.2 mm layers, 4 walls, 15% infill. The walls
 (1.6 mm sealed, 2.4 mm unsealed) and the 1.6 mm top and bottom then print
@@ -208,7 +244,7 @@ wall would leave the lid only 0.55 mm thick beside the notch. A 0.4 mm band
 round the outside of the lid at the seam (45° chamfer, no supports) keeps it
 at 0.95 mm, as with 2.4 mm walls, and the snap tab sits 0.4 mm further out
 to clear it. Sliced the same way: 1 book 191 g standard, 144 g light; 5 books
-403 g standard, 284 g light (`thinspace-case-Nbook-light-inplace.stl`).
+403 g standard, 284 g light (`thinspace-Nbook-plain-light-inplace.stl`).
 
 ## Thinspace set (`thinspace/`)
 
@@ -223,11 +259,15 @@ listing and the cover file's spine width).
 | 4 | 134.9 × 204.8 × 102.0 | 139.8 × 209.6 × 105.2 | 297 × 210 × 62 |
 | 5 | 134.9 × 204.8 × 127.2 | 139.8 × 209.6 × 130.4 | 297 × 210 × 75 |
 
-In-place cases fit a 300 mm+ bed (Neptune 3 Max). The pinned halves are about
-155 × 210 mm, so they fit a 220 mm bed (Ender 3).
+Plain in-place cases are about 297 × 210 mm, so they need a bed over 300 mm
+(the light ones, 294 mm, just fit a 300 × 300 bed). The two-piece halves are
+about 155 × 210 mm and fit a 220 × 220 bed (Ender 3).
 
-Sealed cases are 146.9 × 216.8 mm at the rim. With the knuckles and lever
-bosses, the pinned base needs about 167 × 234 mm of bed, so the Neptune 3 Max.
+Sealed cases are 146.9 × 216.8 mm at the rim. With the knuckles and the
+lever bosses on the ends, the two-piece base needs 167 × 234 mm: that fits a
+250 × 210 bed turned sideways (Prusa MK4S) or a 256 × 256 one (Bambu A1, P1S,
+X1), but not 220 × 220. The end levers are needed for the seal: clamped only
+at its corners, the 147 mm end of the lid would bow off the gasket.
 Each pinned sealed case is about 250 to 390 g of PETG if printed solid.
 
 The sealed in-place print lies open, with the straps folded out flat around

@@ -535,7 +535,9 @@ def fit_gauge(a):
     """Thin frame with the case's inside footprint: slide a book in to check fit."""
     Wi, Li = a.book_w + 2 * a.clear_xy, a.book_h + 2 * a.clear_xy
     outer = rrect(-3, -3, Wi + 3, Li + 3, 3)
-    inner = rrect(0, 0, Wi, Li, max(a.corner_r - a.wall, 0.5))
+    # the roundest inside corner of any case style (the thinnest wall, 1.2 mm):
+    # a book that fits this gauge fits every style
+    inner = rrect(0, 0, Wi, Li, max(a.corner_r - 1.2, 0.5))
     return slab(outer - inner, 0, 3)
 
 
@@ -551,6 +553,47 @@ def save(m, path):
 def to_bed(m):
     lo = m.bounding_box()
     return m.translate((-lo[0], -lo[1], -lo[2]))
+
+
+# Common printer beds (usable print area, mm). Sources: Bambu A1 mini 180 x 180
+# (bambulab.com/a1-mini/tech-specs), Creality Ender-3 220 x 220, Prusa MK4S
+# 250 x 210, Bambu A1 256 x 256 (A1 spec sheet); Elegoo Neptune 3 Max 420 x 420.
+BEDS = [
+    (180, 180, "Bambu A1 mini"),
+    (220, 220, "Ender 3"),
+    (250, 210, "Prusa MK4S"),
+    (256, 256, "Bambu A1, P1S, X1"),
+    (300, 300, ""),
+    (350, 350, ""),
+    (420, 420, "Neptune 3 Max"),
+]
+BED_MARGIN = 2.0      # kept clear each side for the skirt and bed clips
+
+
+def fits_bed(m, bw, bd, margin=BED_MARGIN):
+    """True if the part's footprint fits a bw x bd bed at some rotation about
+    z (whole degrees), with `margin` clear on every side."""
+    hull = m.project().hull()
+    for deg in range(0, 180):
+        x0, y0, x1, y1 = hull.rotate(deg).bounds()
+        if x1 - x0 <= bw - 2 * margin and y1 - y0 <= bd - 2 * margin:
+            return True
+    return False
+
+
+def smallest_bed(m):
+    """The smallest bed in BEDS (by area) the part fits, or None."""
+    for bw, bd, who in sorted(BEDS, key=lambda b: b[0] * b[1]):
+        if fits_bed(m, bw, bd):
+            return bw, bd, who
+    return None
+
+
+def bed_text(bed):
+    if bed is None:
+        return "fits none of the listed beds (over 420 x 420)"
+    bw, bd, who = bed
+    return f"fits a {bw} x {bd} bed or bigger" + (f" ({who})" if who else "")
 
 
 def check(case, base, lid, mode, log):
@@ -667,6 +710,8 @@ def parse_args(argv=None):
     p.add_argument("--light", action="store_true",
                    help="thinner shell, same outside size and same hinges and latches: 1.2 mm panels, "
                         "1.2 mm sealed walls (1.6 unsealed); files get '-light' in their names")
+    p.add_argument("--bed", type=lambda v: tuple(float(x) for x in v.lower().split("x")), default=None,
+                   metavar="WxD", help="your printer's bed, e.g. 220x220: notes any file that won't fit it")
     p.add_argument("--material", choices=["petg", "pla"], default="petg",
                    help="sets the weight estimate and the default printed-hinge gap (PETG sticks to itself more)")
     g = p.add_argument_group("fit (mm)")
@@ -729,6 +774,8 @@ def parse_args(argv=None):
     g.add_argument("--strap-tab", dest="strap_tab", type=float, default=5.0, help="pull tab below the hook")
     g.add_argument("--strap-ramp-deg", dest="strap_ramp_deg", type=float, default=30.0, help="slope of the ramp on the hook's tip")
     a = p.parse_args(argv)
+    if a.bed is not None and len(a.bed) != 2:
+        p.error("--bed takes width x depth, e.g. 220x220")
     k = 25.4 if a.units == "in" else 1.0
     a.book_w, a.book_h, a.book_t = a.width * k, a.height * k, a.thickness * k
     if a.wall is None:
@@ -743,57 +790,90 @@ def parse_args(argv=None):
     return a
 
 
-def main():
-    a = parse_args()
+def variant_name(a):
+    return ("sealed" if a.sealed else "plain") + ("-light" if a.light else "")
+
+
+def generate(a, out_for, log=print):
+    """Write every file for the counts and modes in `a`. out_for(mode) gives the
+    folder for "inplace", "pinned" and "shared" (the fit gauge). Returns
+    (records, failed): one record per file written, with its footprint, the
+    smallest bed it fits and its weight if printed solid."""
     counts = [int(c) for c in a.counts.split(",") if c.strip()]
     modes = ["inplace", "pinned"] if a.mode == "both" else [a.mode]
-    os.makedirs(a.out, exist_ok=True)
-    log = print
-    log(f"book {a.book_w:.2f} x {a.book_h:.2f} x {a.book_t:.2f} mm")
+    var = variant_name(a)
+    records, written = [], set()
 
-    gname = f"{a.name}-fit-gauge{'-light' if a.light else ''}.stl"
-    gauge = save(fit_gauge(a), os.path.join(a.out, gname))
-    log(f"  fit gauge -> {gname} ({gauge.extents.round(1)})")
+    def put(m, mode, fname, n, part, already_on_bed=False):
+        d = out_for(mode)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, fname)
+        if path in written:                 # parts shared by every count go out once
+            return None
+        m = m if already_on_bed else to_bed(m)
+        t = save(m, path)
+        written.add(path)
+        bed = smallest_bed(m)
+        rec = dict(file=path, name=fname, variant=var, mode=mode, books=n, part=part,
+                   size=[round(float(e), 1) for e in t.extents], bed=bed,
+                   material="TPU" if part == "gasket-tpu" else a.material.upper(),
+                   grams_solid=round(t.volume / 1000 * (1.21 if part == "gasket-tpu" else a.density)),
+                   fits_your_bed=None if not a.bed else fits_bed(m, *a.bed))
+        records.append(rec)
+        return rec
+
+    log(f"book {a.book_w:.2f} x {a.book_h:.2f} x {a.book_t:.2f} mm, {var}, {a.material.upper()}")
+    gname = f"{a.name}-fit-gauge.stl"
+    g = put(fit_gauge(a), "shared", gname, None, "fit-gauge")
+    if g:
+        log(f"  fit gauge -> {gname} ({g['size'][0]:.0f} x {g['size'][1]:.0f} mm)")
 
     failed = False
     for n in counts:
         for mode in modes:
             case = Case(a, n, mode)
             base, lid = case.build(mode)
-            tag = f"{a.name}-case-{n}book" + ("-sealed" if case.sealed else "") + ("-light" if a.light else "")
+            tag = f"{a.name}-{n}book-{var}"
             B = case.back
-            log(f"  {n} book(s), {mode}{' sealed' if case.sealed else ''}: inside {case.Wi:.1f} x {case.Li:.1f} x {case.Di:.1f} mm, "
+            log(f"  {n} book(s), {var}, {'one piece, print in place' if mode == 'inplace' else 'two piece'}: "
+                f"inside {case.Wi:.1f} x {case.Li:.1f} x {case.Di:.1f} mm, "
                 f"closed outside {case.Wi + 2 * B:.1f} x {case.Li + 2 * B:.1f} x {2 * case.Hh:.1f} mm (rim)")
             if not a.no_check:
                 probs = check(case, base, lid, mode, log)
                 for pr in probs:
                     log(f"    PROBLEM: {pr}")
                 failed |= bool(probs)
+            out = []
             if mode == "inplace":
                 if case.sealed:
                     lid = lid + union(case.straps(90))
-                part = to_bed(base + case.open_lid(lid, 180))
-                t = save(part, os.path.join(a.out, f"{tag}-inplace.stl"))
-                log(f"    -> {tag}-inplace.stl  bed footprint {t.extents[0]:.0f} x {t.extents[1]:.0f} mm, "
-                    f"height {t.extents[2]:.0f} mm, ~{t.volume / 1000 * a.density:.0f} g {a.material.upper()} if solid")
+                out.append(put(base + case.open_lid(lid, 180), mode, f"{tag}-inplace.stl", n, "inplace"))
             else:
-                tb = save(to_bed(base), os.path.join(a.out, f"{tag}-base.stl"))
-                tl = save(to_bed(lid.rotate((0, 180, 0))), os.path.join(a.out, f"{tag}-lid.stl"))
-                log(f"    -> {tag}-base.stl {tb.extents.round(0)}  {tag}-lid.stl {tl.extents.round(0)}  "
-                    f"~{(tb.volume + tl.volume) / 1000 * a.density:.0f} g {a.material.upper()} if solid")
-                tp = save(to_bed(case.pin_print()), os.path.join(a.out, f"{tag}-pin.stl"))
-                log(f"    -> {tag}-pin.stl (printed {a.pin_d:g} mm hinge rod + 2 clips, {tp.extents.round(0)})")
-            if case.sealed and mode == "pinned":
-                tv = save(to_bed(case.levers_print()), os.path.join(a.out, f"{tag}-levers.stl"))
-                log(f"    -> {tag}-levers.stl ({len(case.latch_sites())} levers, {tv.extents.round(0)}); "
-                    f"{len(case.latch_sites())} x M3x10 pan-head screws")
-            if case.sealed:
-                if a.gasket == "tpu":
-                    tg = save(case.gasket_tpu(), os.path.join(a.out, f"{tag}-gasket-tpu.stl"))
-                    log(f"    -> {tag}-gasket-tpu.stl ({tg.extents.round(0)})")
-                else:
-                    log(f"       gasket: {a.cord_d:g} mm silicone cord, {case.cord_length():.0f} mm "
-                        f"({case.cord_length() / 304.8:.2f} ft) per case")
+                out.append(put(base, mode, f"{tag}-base.stl", n, "base"))
+                out.append(put(lid.rotate((0, 180, 0)), mode, f"{tag}-lid.stl", n, "lid"))
+                out.append(put(case.pin_print(), mode, f"{a.name}-{var}-hinge-pin.stl", None, "hinge-pin"))
+                if case.sealed:
+                    out.append(put(case.levers_print(), mode, f"{a.name}-{var}-levers.stl", None, "levers"))
+            if case.sealed and a.gasket == "tpu":
+                out.append(put(case.gasket_tpu(), mode, f"{a.name}-{var}-gasket-tpu.stl", None, "gasket-tpu",
+                               already_on_bed=True))
+            for r in filter(None, out):
+                log(f"    -> {r['name']}  {r['size'][0]:.0f} x {r['size'][1]:.0f} x {r['size'][2]:.0f} mm, "
+                    f"~{r['grams_solid']} g {r['material']} if solid; {bed_text(r['bed'])}")
+                if r["fits_your_bed"] is False:
+                    hint = " (use --mode pinned: base and lid print separately)" if mode == "inplace" else ""
+                    log(f"    NOTE: {r['name']} does not fit your {a.bed[0]:g} x {a.bed[1]:g} bed{hint}")
+            if mode == "pinned" and case.sealed:
+                log(f"       {len(case.latch_sites())} x M3x10 pan-head screws for the levers")
+            if case.sealed and a.gasket == "cord" and n == counts[0] and mode == modes[0]:
+                log(f"       gasket: {a.cord_d:g} mm silicone cord, {case.cord_length():.0f} mm "
+                    f"({case.cord_length() / 304.8:.2f} ft) per case")
+    return records, failed
+
+
+def main():
+    a = parse_args()
+    records, failed = generate(a, lambda mode: a.out)
     sys.exit(1 if failed else 0)
 
 
