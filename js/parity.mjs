@@ -42,6 +42,12 @@ SETS.push({id: 'odd-110x178x12-n3-pla', args: ['--width', '110', '--height', '17
   '--mode', 'both', '--material', 'pla', '--name', 'odd-a']});
 SETS.push({id: 'odd-216x279x30-n2-sealed-cord-bed220', args: ['--width', '216', '--height', '279', '--thickness', '30',
   '--counts', '2', '--mode', 'both', '--sealed', '--bed', '220x220', '--name', 'odd-b']});
+// latch straps: auto on a 250 x 210 bed (the two-piece lid falls back to
+// three, the one-piece print fits neither way so keeps four), and three forced
+SETS.push({id: 'thinspace-sealed-light-auto-bed250x210', args: [...THIN, '--counts', '1', '--mode', 'both', '--sealed', '--light',
+  '--bed', '250x210']});
+SETS.push({id: 'short-sealed-3straps', args: ['--width', '60', '--height', '100', '--thickness', '15', '--counts', '1',
+  '--mode', 'both', '--sealed', '--straps', '3', '--name', 'short-3']});
 // strap loops: Thinspace plain and sealed, both modes
 SETS.push({id: 'thinspace-carry', args: [...THIN, '--counts', '1,3', '--mode', 'both', '--carry']});
 SETS.push({id: 'thinspace-sealed-light-carry', args: [...THIN, '--counts', '2', '--mode', 'both', '--carry', '--sealed',
@@ -78,7 +84,7 @@ function argsToParams(args) {
     const key = k.slice(2).replace(/-/g, '_');
     if (key === 'counts') p.counts = v;
     else if (key === 'bed') p.bed = v.toLowerCase().split('x').map(Number);
-    else if (['mode', 'gasket', 'name', 'material', 'units'].includes(key)) p[key] = v;
+    else if (['mode', 'gasket', 'name', 'material', 'units', 'straps'].includes(key)) p[key] = v;
     else p[key] = Number(v);
   }
   return p;

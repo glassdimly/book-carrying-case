@@ -58,6 +58,7 @@ const OPTION_DEFAULTS = Object.freeze({
   counts: [1, 2, 3, 4, 5],
   mode: 'inplace',                                // inplace | pinned | both
   sealed: false,
+  straps: 'auto',                                 // sealed: auto | 4 | 3 latch straps
   gasket: 'cord',                                 // cord | tpu
   name: 'book',
   light: false,
@@ -78,9 +79,8 @@ const OPTION_DEFAULTS = Object.freeze({
   tab_t: 1.8, tab_w: 24.0, tab_window_w: 16.0, tab_gap: 0.4, tab_flex: 16.0, engage: 1.0, end_tab_pull: 0.8,
   // sealed
   cord_d: 2.62, compress: 0.20, groove_w_factor: 1.3, tongue_h: 1.5, tongue_clear: 0.4,
-  flange: null, flange_h: 4.8, flange_h_lid: 5.5, lever_t: 4.0, lever_len: 20.0,
-  detent: 0.3, screw_pilot_r: 1.3, screw_clear_r: 1.7,
-  // sealed, print-in-place latch straps
+  flange: null, flange_h: 4.8, flange_h_lid: 5.5,
+  // sealed, latch straps
   strap_w: 14.0, strap_t: 3.0, strap_kr: 4.0, strap_pin_d: 3.0, strap_lk: 4.5,
   strap_tab: 5.0, strap_detent: 0.5, strap_catch: 1.0, strap_ramp_deg: 30.0, strap_gap: 0.8, strap_wall_gap: 0.8, strap_pin_clear: null,
   bed_chamfer: 0.6,
@@ -144,8 +144,6 @@ export const LIMITS = Object.freeze({
   engage: [0.3, 3.0], end_tab_pull: [0, 3.0],
   cord_d: [1.0, 6.0], compress: [0.05, 0.4], groove_w_factor: [1.05, 2.0], tongue_h: [0.5, 4.0],
   tongue_clear: [0.1, 1.0], flange: [2.0, 15.0], flange_h: [2.0, 15.0], flange_h_lid: [2.0, 15.0],
-  lever_t: [2.0, 8.0], lever_len: [10, 40], detent: [0.1, 1.0], screw_pilot_r: [0.8, 2.5],
-  screw_clear_r: [1.0, 2.5],
   strap_w: [6, 30], strap_t: [1.5, 6.0], strap_kr: [2.5, 8.0], strap_pin_d: [1.5, 8.0], strap_lk: [2.0, 10.0],
   strap_tab: [2.0, 15.0], strap_detent: [0.1, 1.0], strap_catch: [0.2, 2.0], strap_ramp_deg: [10, 60], strap_gap: [0.2, 2.0], strap_wall_gap: [0.2, 2.0],
   strap_pin_clear: [0.1, 1.2], bed_chamfer: [0, 1.5],
@@ -171,6 +169,7 @@ export function validate(a) {
   const oneOf = (k, vals) => { if (!vals.includes(a[k])) errs.push(`${k} must be one of ${vals.join(', ')}`); };
   oneOf('mode', ['inplace', 'pinned', 'both']);
   oneOf('gasket', ['cord', 'tpu']);
+  oneOf('straps', ['auto', '4', '3']);
   oneOf('material', ['petg', 'pla']);
   if (typeof a.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(a.name)) {
     errs.push('name must be 1 to 40 letters, digits, - or _, starting with a letter or digit');
@@ -205,6 +204,9 @@ export function validate(a) {
   const neck = r - 0.8;
   if (neck - a.clip_snap < 0.3) errs.push('clip_snap is too big for the pin: the clip mouth closes up');
   if (a.head_r < r + 1.0) errs.push('head_r must be at least pin_d/2 + 1');
+  if (a.sealed && a.straps === '3' && !strap3Fits(a)) {
+    errs.push(`three latch straps need a book at least ${Math.ceil(2 * (strap3End(a) + strap3Span(a)) - 2 * a.clear_xy)} mm tall (or use 4 straps)`);
+  }
   // strap loops sit at the ends of the hinge side; the hinge starts after them
   let inset = a.hinge_inset;
   if (a.carry) {
@@ -227,7 +229,6 @@ export function validate(a) {
     if (Gw - 2 * a.tongue_clear < 0.6) errs.push('tongue_clear leaves the tongue under 0.6 mm wide');
     const back = a.wall + a.flange;
     if (Gw > back - 0.8) errs.push('the gasket groove is wider than the rim: lower cord_d or groove_w_factor, or raise flange');
-    if (a.screw_clear_r < a.screw_pilot_r) errs.push('screw_clear_r must be at least screw_pilot_r');
     // latch strap hook must fit under the flange (bookcase.py raises SystemExit otherwise)
     const s = a.compress * a.cord_d + 0.2;
     const rHalf = a.strap_detent + 0.2;
@@ -366,7 +367,7 @@ function freeArena(set) {
   set.clear();
 }
 
-// Handles stored on a Case (groove_cut, levers): they outlive the method that
+// Handles stored on a Case (groove_cut): they outlive the method that
 // made them, up to the end of the case's root scope.
 const persisted = new Set();
 
@@ -500,17 +501,13 @@ function liftLimit(hole, pin, sign) {
   return lo;
 }
 
-function _spinZ(m, cx, cy, deg) {
-  return m.translate([-cx, -cy, 0]).rotate([0, 0, deg]).translate([cx, cy, 0]);
-}
-
 function union(parts) {
   parts = parts.filter(p => p !== null && p !== undefined);
   return parts.length ? M.union(parts) : null;
 }
 
 const rrect = scoped(_rrect), slab = scoped(_slab), box = scoped(_box), alongY = scoped(_alongY),
-  alongX = scoped(_alongX), teardrop = scoped(_teardrop), spinZ = scoped(_spinZ), hullPoints = scoped(_hullPoints);
+  alongX = scoped(_alongX), teardrop = scoped(_teardrop), hullPoints = scoped(_hullPoints);
 
 function range(a, b, step = 1) {
   const out = [];
@@ -527,7 +524,7 @@ function tempVol(m) {
 
 // ---------------------------------------------------------------- design
 class Case {
-  constructor(a, n, mode = 'pinned') {
+  constructor(a, n, mode = 'pinned', straps = 4) {
     this.a = a; this.n = n; this.mode = mode;
     const w = a.wall, f = a.floor;
     // interior: x across the book's width, y along its height, z = stack
@@ -537,6 +534,7 @@ class Case {
     // outer half height (base and lid are the same height)
     this.Hh = Math.max(this.Di / 2 + f, 13.0);
     this.sealed = a.sealed;
+    this.n_straps = a.sealed ? straps : 0;          // sealed: latch straps, 4 or 3
     this.Fw = a.sealed ? a.flange : 0.0;           // rim flange, sealed only
     this.back = w + this.Fw;                       // interior face to outer face at the rim
     this.ax = -this.back - (a.knuckle_r + a.knuckle_gap);   // hinge axis x (z = 0)
@@ -561,10 +559,7 @@ class Case {
       this.Gw = a.groove_w_factor * d;
       this.Gd = (a.tongue_h - this.zc) + d * (1 - a.compress);
       this.g_mid = this.back / 2;                  // groove centre line, offset from interior
-      this.ramp = a.compress * d + 0.2;            // lever pull-down
-      this.vS = 1.6;                               // keeper ledge top, above the lid rim
-      this.vP0 = this.vS + this.zc + this.ramp;    // lever underside, world z
-      if (mode === 'inplace') this.strapSetup();
+      this.strapSetup();
     }
   }
 
@@ -753,11 +748,16 @@ class Case {
     return [union(bumps), union(tabs)];
   }
 
-  // ---- turn-lock levers (sealed)
-  /** (x, y, outward normal angle in degrees) of each lever, on the wall's
-   *  outer face (not the flange face). */
+  // ---- latch sites (sealed)
+  /** (x, y, outward normal angle in degrees) of each latch strap, on the
+   *  wall's outer face (not the flange face): four (two on the front, one on
+   *  each end) or three (all on the front, so the lid prints shorter). */
   latchSites() {
     const w = this.a.wall, Wi = this.Wi, Li = this.Li;
+    if (this.n_straps === 3) {
+      const e = strap3End(this.a);
+      return [[Wi + w, e, 0], [Wi + w, Li / 2, 0], [Wi + w, Li - e, 0]];
+    }
     return [[Wi + w, Li * 0.25, 0], [Wi + w, Li * 0.75, 0],
             [Wi / 2, Li + w, 90], [Wi / 2, -w, -90]];
   }
@@ -765,59 +765,6 @@ class Case {
   place(m, site) {
     const [x, y, ang] = site;
     return m.rotate([0, 0, ang]).translate([x, y, 0]);
-  }
-
-  /** One lever in its closed pose, local frame (see bookcase.py). */
-  leverLocal() {
-    const a = this.a, Fw = this.Fw;
-    const Cu = Fw + 4.5;
-    const z0 = this.vP0, t = a.lever_t;
-    const plan = CS.circle(5.0, SEG).translate([Cu, 0])
-      .add(CS.square([Cu - (Fw - 2.0), 6.0]).translate([Fw - 2.0, -3.0]))
-      .add(rrect(Cu - 3.0, 0, Cu + 3.0, a.lever_len, 3.0));
-    let lever = slab(plan, z0, z0 + t);
-    // arm underside inside the slot: lead-in ramp, flat, ridge
-    const r = this.ramp, rd = a.detent;
-    const prof = poly([[[-3.0, z0], [-1.0, z0 - r], [0.8, z0 - r], [1.6, z0 - r - rd],
-                        [2.4, z0 - r], [3.0, z0 - r], [3.0, z0 + 0.5], [-3.0, z0 + 0.5]]]);
-    lever = lever.add(alongX(prof, Fw - 2.0, Fw - 0.1));
-    const hole = M.cylinder(t + 4, a.screw_clear_r, -1, SEG).translate([Cu, 0, z0 - 2]);
-    return lever.subtract(hole);
-  }
-
-  /** Base boss the lever turns on. */
-  bossLocal() {
-    const a = this.a, Fw = this.Fw, Hh = this.Hh;
-    const Cu = Fw + 4.5, br = 4.2;
-    const col = CS.hull([CS.circle(br, SEG).translate([Cu, 0]),
-                         CS.square([1.0, 2 * br]).translate([Fw - 1.0, -br])]);
-    const fh = a.flange_h;
-    let boss = slab(col, -fh, 0.0).add(slab(CS.circle(br, SEG).translate([Cu, 0]), -0.5, this.vP0));
-    const drop = Cu + br + 1.0;
-    const gus = M.hull([slab(col, -fh - 0.01, -fh),
-                        slab(CS.square([1.0, 2 * br]).translate([-1.0, -br]), -fh - drop, -fh - drop + 0.01)]);
-    boss = boss.add(gus).intersect(box(-1, -10, -Hh, Cu + 10, 10, this.vP0));
-    const pilot = M.cylinder(11, a.screw_pilot_r, -1, SEG).translate([Cu, 0, this.vP0 - 10]);
-    return boss.subtract(pilot);
-  }
-
-  /** Cut in the lid flange: the arm's swept path, plus the detent groove. */
-  slotLocal() {
-    const a = this.a, Fw = this.Fw;
-    const Cu = Fw + 4.5;
-    const arm = box(Fw - 2.3, -3.3, this.vS, Fw + 1.0, 3.3, this.vP0 + a.lever_t + 0.4);
-    const sweep = union(range(0, 104, 4).map(ang => spinZ(arm, Cu, 0, -ang)));
-    const groove = alongX(poly([[[0.6, this.vS + 0.01], [1.6, this.vS - a.detent - 0.05], [2.6, this.vS + 0.01]]]),
-                          Fw - 2.6, Fw + 0.1);
-    return sweep.add(groove);
-  }
-
-  sealedLatch() {
-    const sites = this.latchSites();
-    const bosses = union(sites.map(s => this.place(this.bossLocal(), s)));
-    const slots = union(sites.map(s => this.place(this.slotLocal(), s)));
-    const levers = sites.map(s => this.place(this.leverLocal(), s));
-    return [bosses, slots, levers];
   }
 
   /** How far the gasket can push the lid up at the hinge: the play between
@@ -1017,17 +964,6 @@ class Case {
     return union([rod, clip.translate([0, w, 0]), clip.translate([2 * this.a.head_r + 3, w, 0])]);
   }
 
-  /** All levers laid flat, upside down (ridge and ramp on top). */
-  leversPrint() {
-    const parts = [];
-    for (let i = 0; i < this.latchSites().length; i++) {
-      const m = this.leverLocal().rotate([180, 0, 0]);
-      const lo = m.boundingBox().min;
-      parts.push(m.translate([-lo[0] + i * 18.0, -lo[1], -lo[2]]));
-    }
-    return union(parts);
-  }
-
   /** Printed TPU ring for the groove: hollow, so it squashes more easily. */
   gasketTpu() {
     const d = this.a.cord_d, gm = this.g_mid;
@@ -1075,17 +1011,21 @@ class Case {
       free(old);
     }
     const [bk, lk] = this.hinge(mode);
-    if (this.sealed && mode === 'inplace') {
+    if (this.sealed) {
       const [bcut, lcut, sk] = this.strapLatch();
       return [base.add(bk).subtract(this.groove_cut).subtract(bcut), lid.subtract(lcut).add(lk).add(sk)];
     }
-    if (this.sealed) {
-      const [bosses, slots, levers] = this.sealedLatch();
-      this.levers = persist(levers);
-      return [base.add(bk).add(bosses).subtract(this.groove_cut), lid.add(lk).subtract(slots)];
-    }
     const [bl, ll] = this.snapLatch();
     return [base.add(bk).add(bl), lid.add(lk).add(ll)];
+  }
+
+  /** A sealed lid as it prints, with its straps folded out flat (a new
+   *  handle: callers keep an unsealed lid as it is, since a scoped method
+   *  that returned its argument would move it into the caller's scope). */
+  lidPrint(lid) {
+    const st = this.straps(90), u = union(st), out = lid.add(u);
+    free(st, u);
+    return out;
   }
 
   /** Rotate the lid open by `deg` about the hinge axis (180 = flat). */
@@ -1117,6 +1057,59 @@ const fitGauge = scoped(function fitGauge(a) {
 });
 
 // ---------------------------------------------------------------- output
+
+/** The part whose size decides the bed: the one-piece print, or the
+ *  two-piece lid with its straps folded out (never smaller than the base). */
+function printPart(c, base, lid, mode) {
+  const lp = c.sealed ? c.lidPrint(lid) : lid;
+  let out;
+  if (mode === 'inplace') {
+    const ol = c.openLid(lp, 180);
+    out = base.add(ol);
+    free(ol);
+  } else {
+    out = lp.rotate([0, 180, 0]);
+  }
+  if (lp !== lid) free(lp);
+  return out;
+}
+
+/** Three straps: how far the end ones sit from the inside ends, as near the
+ *  corners as the lid knuckles and the straight wall allow. */
+function strap3End(a) {
+  const ri = Math.max(a.corner_r - a.wall, 0.5);
+  return ri + a.strap_w / 2 + a.strap_gap + a.strap_lk + 2.0;
+}
+
+/** Room on the front for three straps: each one's cut through the lid
+ *  (strap, gaps and lid knuckles, +1 mm) clear of the next by 1 mm. */
+function strap3Span(a) {
+  return 2 * (a.strap_w / 2 + a.strap_gap + a.strap_lk + 1.0) + 1.0;
+}
+function strap3Fits(a) {
+  return (a.book_h + 2 * a.clear_xy) / 2 - strap3End(a) >= strap3Span(a);
+}
+
+/** Build one case: [case, base, lid]. Sealed with straps 'auto': four latch
+ *  straps, or three on the front if only the three-strap print fits a.bed
+ *  (the sizes come from this book and count, never a table). */
+function makeCase(a, n, mode) {
+  const c = new Case(a, n, mode, a.straps === '3' ? 3 : 4);
+  const [base, lid] = c.build(mode);
+  if (c.sealed && a.straps === 'auto' && a.bed && strap3Fits(a)) {
+    const pp = printPart(c, base, lid, mode), ok = fitsBed(pp, a.bed[0], a.bed[1]);
+    free(pp);
+    if (!ok) {
+      const c3 = new Case(a, n, mode, 3);
+      const [b3, l3] = c3.build(mode);
+      const p3 = printPart(c3, b3, l3, mode), ok3 = fitsBed(p3, a.bed[0], a.bed[1]);
+      free(p3);
+      if (ok3) { free(base, lid); return [c3, b3, l3]; }
+      free(b3, l3);
+    }
+  }
+  return [c, base, lid];
+}
 
 function toBed(m) {
   const lo = m.boundingBox().min;
@@ -1198,16 +1191,16 @@ function bedText(bed) {
 }
 
 /** Geometry checks: parts separate, lid swings 0..180 without hitting the
- *  base, books fit, levers clear of both halves when closed. */
+ *  base, books fit, latch straps clear and latching as designed. */
 function check(c, base, lid, mode, log) {
   const problems = [];
-  const straps = c.sealed && mode === 'inplace';
+  const straps = c.sealed;
   // Python temporaries are freed where CPython would drop them (see scope())
-  let lidOpen = lid;
-  if (straps) {                                   // straps folded out, as printed
-    const st = c.straps(90), u = union(st);
-    lidOpen = lid.add(u);
-    free(st, u);
+  const lidOpen = straps ? c.lidPrint(lid) : lid;  // straps folded out, as printed
+  if (straps && mode === 'pinned') {
+    const parts = lidOpen.decompose(), k = parts.length, want = 1 + c.latchSites().length;
+    free(parts);
+    if (k !== want) problems.push(`lid print is ${k} bodies, expected ${want} (a strap fused)`);
   }
   if (mode === 'inplace') {
     const ol = c.openLid(lidOpen, 180), both = base.add(ol);
@@ -1260,15 +1253,7 @@ function check(c, base, lid, mode, log) {
     free(room, others);
   }
   let msg = `    check: lid swings 0-180 deg clear (worst overlap ${fmtF(worst, 3)} mm3), books fit`;
-  if (straps) {
-    msg += '\n' + checkStraps(c, base, lid, problems);
-  } else if (c.sealed) {
-    // levers are posed for the latched lid, which rides zc above the rim
-    const lidUp = lid.translate([0, 0, c.zc]);
-    const ov = Math.max(...c.levers.map(lv => Math.max(tempVol(lv.intersect(lidUp)), tempVol(lv.intersect(base)))));
-    if (ov > 0.05) problems.push(`a lever hits the case when closed (overlap ${fmtF(ov, 2)} mm3)`);
-    msg += `, levers clear (worst ${fmtF(ov, 3)} mm3)`;
-  }
+  if (straps) msg += '\n' + checkStraps(c, base, lid, problems);
   log(msg);
   return problems;
 }
@@ -1412,9 +1397,8 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
       for (const mode of modes) {
         scope(() => {                       // root scope: frees everything the case made
           progress('build', n, mode);
-          const c = new Case(a, n, mode);
-          let [base, lid] = c.build(mode);
-          const tag = `${a.name}-${n}book-${v}`;
+          const [c, base, lid] = makeCase(a, n, mode);
+          const tag = `${a.name}-${n}book-${v}` + (c.n_straps === 3 ? '-3straps' : '');
           const B = c.back;
           log(`  ${n} book(s), ${v}, ${mode === 'inplace' ? 'one piece, print in place' : 'two piece'}: `
               + `inside ${fmtF(c.Wi, 1)} x ${fmtF(c.Li, 1)} x ${fmtF(c.Di, 1)} mm, `
@@ -1429,23 +1413,16 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
           const out = [];
           if (mode === 'inplace') {
             // Python temporaries are freed where CPython would drop them (see scope())
-            if (c.sealed) {
-              const st = c.straps(90), u = union(st), lid2 = lid.add(u);
-              free(st, u, lid);
-              lid = lid2;
-            }
-            const ol = c.openLid(lid, 180), open = base.add(ol);
-            free(ol);
+            const open = printPart(c, base, lid, mode);
             out.push(put(open, mode, `${tag}-inplace.stl`, n, 'inplace'));
             free(open);
           } else {
             out.push(put(base, mode, `${tag}-base.stl`, n, 'base'));
-            out.push(put(lid.rotate([0, 180, 0]), mode, `${tag}-lid.stl`, n, 'lid'));
+            const lp = printPart(c, base, lid, mode);
+            out.push(put(lp, mode, `${tag}-lid.stl`, n, 'lid'));
+            free(lp);
             if (!written.has(`${a.name}-${v}-hinge-pin.stl`)) {
               out.push(put(c.pinPrint(), mode, `${a.name}-${v}-hinge-pin.stl`, null, 'hinge-pin'));
-            }
-            if (c.sealed && !written.has(`${a.name}-${v}-levers.stl`)) {
-              out.push(put(c.leversPrint(), mode, `${a.name}-${v}-levers.stl`, null, 'levers'));
             }
           }
           if (c.sealed && a.gasket === 'tpu' && !written.has(`${a.name}-${v}-gasket-tpu.stl`)) {
@@ -1459,7 +1436,7 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
               log(`    NOTE: ${r.name} does not fit your ${fmtG(a.bed[0])} x ${fmtG(a.bed[1])} bed${hint}`);
             }
           }
-          if (mode === 'pinned' && c.sealed) log(`       ${c.latchSites().length} x M3x10 pan-head screws for the levers`);
+          if (c.n_straps === 3) log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone");
           if (c.sealed && a.gasket === 'cord' && n === counts[0] && mode === modes[0]) {
             log(`       gasket: ${fmtG(a.cord_d)} mm silicone cord, ${fmtF(c.cordLength(), 0)} mm `
                 + `(${fmtF(c.cordLength() / 304.8, 2)} ft) per case`);
@@ -1500,16 +1477,10 @@ function withKernel(wasm, params, fn) {
 }
 
 /** The parts of one case as they go on the bed, as generate() writes them. */
-function printedParts(c, mode) {
-  let [base, lid] = c.build(mode);
-  if (mode === 'inplace') {
-    if (c.sealed) lid = lid.add(union(c.straps(90)));
-    return [{part: 'inplace', m: toBed(base.add(c.openLid(lid, 180)))}];
-  }
-  const parts = [{part: 'base', m: toBed(base)}, {part: 'lid', m: toBed(lid.rotate([0, 180, 0]))},
-                 {part: 'hinge-pin', m: toBed(c.pinPrint())}];
-  if (c.sealed) parts.push({part: 'levers', m: toBed(c.leversPrint())});
-  return parts;
+function printedParts(c, base, lid, mode) {
+  if (mode === 'inplace') return [{part: 'inplace', m: toBed(printPart(c, base, lid, mode))}];
+  return [{part: 'base', m: toBed(base)}, {part: 'lid', m: toBed(printPart(c, base, lid, mode))},
+          {part: 'hinge-pin', m: toBed(c.pinPrint())}];
 }
 
 /**
@@ -1529,9 +1500,9 @@ export function plan(wasm, params, {onProgress = null} = {}) {
         if (onProgress) onProgress({done, total: 4});
         scope(() => {
           const a = defaults({...params, sealed, light: false, counts: [n]});
-          const c = new Case(a, n, mode);
+          const [c, base, lid] = makeCase(a, n, mode);
           let fits = a.bed ? true : null, worst = null, size = [0, 0];
-          for (const {m} of printedParts(c, mode)) {
+          for (const {m} of printedParts(c, base, lid, mode)) {
             const b = m.boundingBox();
             const sz = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
             const bed = smallestBed(m);
@@ -1543,6 +1514,7 @@ export function plan(wasm, params, {onProgress = null} = {}) {
           const bed = worst.bed;
           out[sealed ? 'sealed' : 'plain'][mode] = {
             fits, bed: bed && {w: bed[0], d: bed[1], printer: bed[2]}, size: size.map(v => pyRound(v, 0)),
+            straps: c.n_straps,
           };
         }, true);
         done++;
@@ -1571,24 +1543,24 @@ function meshData(m, role) {
 export function preview(wasm, params, {openDeg = 110} = {}) {
   return withKernel(wasm, params, () => {
     const a = params, n = a.counts[0], mode = a.mode === 'inplace' ? 'inplace' : 'pinned';
-    const c = new Case(a, n, mode);
-    const [base, lid] = c.build(mode);
-    const hw = [];                                  // hinge pin, levers or straps
-    if (mode === 'pinned') hw.push(c.pinAssembled());
-    if (c.sealed && mode === 'pinned' && c.levers) hw.push(...c.levers);
+    const [c, base, lid] = makeCase(a, n, mode);
+    const hw = [], hwOpen = [];                     // hinge pin and latch straps
+    if (mode === 'pinned') { hw.push(c.pinAssembled()); hwOpen.push(c.pinAssembled()); }
+    if (c.sealed) {
+      const st = union(c.straps(0));
+      hw.push(st);
+      hwOpen.push(c.openLid(st, openDeg));
+    }
     const closed = [meshData(base, 'base'), meshData(lid, 'lid')];
     const open = [meshData(base, 'base'), meshData(c.openLid(lid, openDeg), 'lid')];
-    if (mode === 'pinned') {
+    if (hw.length) {
       closed.push(meshData(union(hw), 'hardware'));
-      open.push(meshData(c.pinAssembled(), 'hardware'));
-    } else if (c.sealed) {
-      closed.push(meshData(union(c.straps(0)), 'hardware'));
-      open.push(meshData(c.openLid(union(c.straps(0)), openDeg), 'hardware'));
+      open.push(meshData(union(hwOpen), 'hardware'));
     }
     // as printed: in a row along x, 10 mm apart
     const printed = [];
     let x = 0;
-    for (const {part, m} of printedParts(c, mode)) {
+    for (const {part, m} of printedParts(c, base, lid, mode)) {
       const b = m.boundingBox();
       printed.push(meshData(m.translate([x, 0, 0]), part === 'base' || part === 'inplace' ? 'base'
                                                      : part === 'lid' ? 'lid' : 'hardware'));

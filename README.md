@@ -28,8 +28,9 @@ thinspace/
 ```
 
 Files are named `<name>-<N>book-<style>-<part>.stl` (part: `inplace`, `base`
-or `lid`). Parts that are the same for every count drop the count:
-`<name>-<style>-hinge-pin.stl`, `-levers.stl`, `-gasket-tpu.stl`. Generated
+or `lid`; a sealed case with three latch straps adds `-3straps` before it).
+Parts that are the same for every count drop the count:
+`<name>-<style>-hinge-pin.stl`, `-gasket-tpu.stl`. Generated
 files (STLs, `START-HERE.md`, `manifest.json`) are not in git: rebuild them.
 
 `bookcase.py` makes 3D-printable clamshell cases for 1 to N paperbacks of any
@@ -79,7 +80,8 @@ A picture guide to the sealed case's parts and how they work together is in
 `explainer/`: `book-case-guide.jpg`, and an interactive 3D page
 (`index.html`, served with `scene.json`; rebuild that with
 `python explainer/export_scene.py`). Both show the pinned version with
-levers. `inplace-sealed-guide.jpg` shows the sealed print-in-place version:
+the screw-on levers it had before 2026-12-26 (now latch straps, as below);
+`explainer/export_scene.py` needs that older `bookcase.py` (commit 73512f2). `inplace-sealed-guide.jpg` shows the sealed print-in-place version:
 how it lies on the bed and how a latch strap swings shut and clicks (rebuild
 it with `python explainer/inplace_guide.py`).
 
@@ -88,26 +90,31 @@ it with `python explainer/inplace_guide.py`).
 - **Gasket.** A groove runs right round the base rim and a tongue on the lid
   presses into it. The rim has a 4.4 mm flange so the groove fits, with a
   45-degree chamfer under it for printing.
-- **Four latches**, two on the front and one on each end. Which kind depends
-  on `--mode`:
-  - `pinned`: **turn-lock levers.** Each lever turns on an M3 screw in a boss
-    on the base. Turned flat along the wall, its arm slides into a slot in
-    the lid flange. A ramp under the arm pulls the lid down and squeezes the
-    gasket by 20%, then a ridge drops into a groove: the click. Opening means
-    turning the lever back over the ridge, so it can't shake loose. The ramp
-    is shallower than the friction angle, so the gasket can't push it open.
-    The levers print separately (`…-sealed-levers.stl`, one file with all four).
-  - `inplace`: **latch straps, printed in place.** The whole case, latches
-    included, is one print with nothing to assemble and no screws. Each strap
+- **Latch straps, printed with the lid**, in both modes: no screws, nothing
+  to assemble. In `inplace` the whole case is one print; in `pinned` the
+  straps print hinged to the lid, so the lid file carries them.
+  - `--straps 4`: two on the front, one on each end, the surest seal.
+  - `--straps 3`: all three on the front, the end ones as near the corners
+    as they fit. The lid prints without the end straps folded out from it,
+    so it is as long as the base (for Thinspace, 182 × 217 mm instead of
+    182 × 265). But the middle of each end is held down only by the lid's
+    stiffness, so water-test it. Needs a book at least 86 mm tall.
+  - `--straps auto` (default): four, or three if only the three-strap print
+    fits `--bed`. Worked out from each case's real size, never a table.
+
+  Until 2026-12-26 the two-piece version used turn-lock levers on M3
+  screws instead. Their screw bosses on the ends made the Thinspace base
+  167 × 234 mm; with straps it is 158 × 217.
+  - **How a strap works.** Each strap
     hangs from a small hinge on the lid's top edge: a 3 mm stub pin sticks
     out of each side of the strap's 8 mm knuckle into a round hole in the lid
     knuckle beside it. To close, swing the strap down: the
     hook at its foot slides under the base rim, a ramp on the hook pulls the
     lid down and squeezes the gasket by 20%, and a ridge on the hook clicks
     into a groove under the rim. To open, pull the tab at the foot of the
-    strap outward. The lever-style turning latch can't print in place,
-    because its arm would float in mid-air above the base; a strap printed
-    folded out lies flat on the bed instead.
+    strap outward. A strap printed folded out lies flat on the bed.
+    It is as long as the case half is deep, so on a deep case (five books)
+    the straps folded out make the lid print much bigger than the base.
     A strap and the lid knuckles beside it all touch the bed, and the first
     layer is squashed wider than the rest: on the first print, with 0.5 mm
     between them, the straps welded shut. Now the gap is 0.8 mm
@@ -130,8 +137,7 @@ it with `python explainer/inplace_guide.py`).
     could see: its groove was 0.4 mm deep, cut into a ledge that prints as a
     bridge, so it sagged away. The catch is now a 45° V-notch 1 mm deep and
     2 mm wide (`--strap-catch`), which needs no bridge at its top, and the
-    hook's ridge is 0.5 mm tall (`--strap-detent`; `--detent` is the
-    levers'). Latching now takes about 1 mm of press on the lid instead of
+    hook's ridge is 0.5 mm tall (`--strap-detent`). Latching now takes about 1 mm of press on the lid instead of
     0.75 mm; the notch leaves 1.2 mm of plastic under the gasket groove.
 - **Hinge.** Either style. The gasket pushes the lid up until the hinge holes
   sit on the pin; the script works out how far that is from the holes' actual
@@ -147,14 +153,13 @@ it with `python explainer/inplace_guide.py`).
 | Part | What | Notes |
 |---|---|---|
 | Gasket | Soft silicone cord, 50A, 0.103 in (2.62 mm). E.g. USA Sealing ZUSA-RC-575, 10 ft ([Amazon B07Y5N49TC](https://www.amazon.com/dp/B07Y5N49TC)), or the 25 ft ZUSA-RC-1536 ([B08ZLTG9F8](https://www.amazon.com/dp/B08ZLTG9F8)) | 700 mm per Thinspace case, so 10 ft makes 4 cases and the 25 ft roll makes 10. Soft (50A) needs about half the latch force of the usual 70A. |
-| Lever screws (pinned only) | 4 × M3×10 pan-head | Tighten until the lever turns with no up-and-down play. The in-place version needs no screws. |
 
 Cut the cord 1 to 2 mm longer than printed, press it into the groove, and put
 the butt joint in the middle of the back. A dab of RTV silicone sealant holds
 the joint (ordinary superglue doesn't bond silicone without a primer).
 
 If you use a different cord, pass its size with `--cord-d`. The groove,
-tongue and lever ramp all follow from it.
+tongue and strap hooks all follow from it.
 
 ### Testing a sealed case
 
@@ -200,7 +205,7 @@ python3 -m venv ~/.venvs/cad && ~/.venvs/cad/bin/pip install manifold3d trimesh 
 ~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
     --counts 1,2,3,4,5 --mode both --name thinspace --out stl
 # sealed: --mode inplace gives one print with printed latch straps,
-# --mode pinned gives base, lid, rod and levers, --mode both gives both
+# --mode pinned gives base, lid (with its straps) and rod, --mode both gives both
 ~/.venvs/cad/bin/python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \
     --counts 1 --mode both --sealed --light --bed 220x220 --name thinspace --out stl
 ```
@@ -261,9 +266,9 @@ divided by the number of books.
 | pinned: clip won't snap on, or falls off | lower or raise `--clip-snap` (0.25) |
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
-| sealed: lever too loose / too stiff to click | change `--detent` (0.3) |
-| sealed in-place: strap too loose / too stiff to click | change `--strap-detent` (0.5); the notch it drops into is `--strap-catch` (1.0) |
-| sealed in-place: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.5 PETG, 0.4 PLA) |
+| sealed: strap too loose / too stiff to click | change `--strap-detent` (0.5); the notch it drops into is `--strap-catch` (1.0) |
+| sealed, three straps: leaks at the ends | use `--straps 4` (the lid needs a bigger bed) |
+| sealed: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.5 PETG, 0.4 PLA) |
 | hinge tears the wall when forced | keep the ribs (`--rib-t` 2.4); free a fused hinge with a little rocking, not one hard twist |
 | hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |
 | case too floppy when empty | raise `--floor` (1.6) to 2.0 |
@@ -353,12 +358,20 @@ Plain in-place cases are about 297 × 216 mm, so they need a bed over 300 mm
 (the light ones, 294 mm, just fit a 300 × 300 bed). The two-piece halves are
 about 155 × 216 mm with the end tabs and fit a 220 × 220 bed (Ender 3).
 
-Sealed cases are 146.9 × 216.8 mm at the rim. With the knuckles and the
-lever bosses on the ends, the two-piece base needs 167 × 234 mm: that fits a
-250 × 210 bed turned sideways (Prusa MK4S) or a 256 × 256 one (Bambu A1, P1S,
-X1), but not 220 × 220. The end levers are needed for the seal: clamped only
-at its corners, the 147 mm end of the lid would bow off the gasket.
-Each pinned sealed case is about 250 to 390 g of PETG if printed solid.
+Sealed cases are 146.9 × 216.8 mm at the rim, and the two-piece base is
+158 × 217 mm with the knuckles. That is 0.8 mm too long for a 220 × 220 bed
+with the 2 mm margin kept for the skirt, so Thinspace sealed doesn't fit the
+Ender 3. The two-piece lid prints with its straps folded out:
+
+| Books | Lid, 4 straps | Lid, 3 straps |
+|---|---|---|
+| 1 | 182 × 265 | 182 × 217 |
+| 3 | 208 × 315 | 208 × 217 |
+| 5 | 233 × 366 | 233 × 217 |
+
+So on a 250 × 210 bed (Prusa MK4S) `--straps auto` gives the one-book
+case three straps. The end straps matter for the seal: clamped only near
+its corners, the 147 mm end of the lid may bow off the gasket.
 
 The sealed in-place print lies open, with the straps folded out flat around
 the lid. A strap is as long as the case half is deep, so the deeper cases

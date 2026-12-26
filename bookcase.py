@@ -22,15 +22,18 @@ Closures:
   default  three snap tabs: the middle of the front and of each end. Light,
            quick, not sealed.
   --sealed splash-proof: a silicone cord (or printed TPU) gasket in a groove
-           round the rim and a tongue on the lid that presses into it. Four
-           latches (two front, one each end) pull the lid down onto the
-           gasket and click into a detent so they can't shake open:
-             pinned   turn-lock levers on M3 screws, printed separately.
-             inplace  latch straps, hinged on the lid's top edge and printed
-                      with it (lying flat, folded out). Swing a strap down:
-                      its hook slides under the base rim, a ramp pulls the
-                      lid down, and a ridge clicks into a groove. No screws,
-                      no assembly: the whole case is one print.
+           round the rim and a tongue on the lid that presses into it. Latch
+           straps, hinged on the lid's top edge and printed with it (lying
+           flat, folded out), pull the lid down onto the gasket. Swing a
+           strap down: its hook slides under the base rim, a ramp pulls the
+           lid down, and a ridge clicks into a groove so it can't shake open.
+           No screws, in either mode.
+           --straps 4  two on the front, one on each end: the surest seal.
+           --straps 3  three on the front: the lid prints shorter by the two
+                       end straps (each as long as the case half is deep),
+                       but the middle of each end is held only by the lid's
+                       stiffness, so water-test it.
+           --straps auto (default) four, or three if only that fits --bed.
 
 Example (Thinspace by Jeremiah John, 5.25 x 8 in, 0.97 in thick):
   python bookcase.py --width 5.25 --height 8 --thickness 0.97 --units in \\
@@ -100,10 +103,6 @@ def lift_limit(hole, pin, sign):
     return lo
 
 
-def spin_z(m, cx, cy, deg):
-    return m.translate((-cx, -cy, 0)).rotate((0, 0, deg)).translate((cx, cy, 0))
-
-
 def union(parts):
     parts = [p for p in parts if p is not None]
     return Manifold.batch_boolean(parts, OpType.Add) if parts else None
@@ -111,8 +110,9 @@ def union(parts):
 
 # ---------------------------------------------------------------- design
 class Case:
-    def __init__(self, a, n, mode="pinned"):
+    def __init__(self, a, n, mode="pinned", straps=4):
         self.a, self.n, self.mode = a, n, mode
+        self.n_straps = straps if a.sealed else 0        # sealed: latch straps, 4 or 3
         w, f = a.wall, a.floor
         # interior: x across the book's width, y along its height, z = stack
         self.Wi = a.book_w + 2 * a.clear_xy
@@ -146,11 +146,7 @@ class Case:
             self.Gw = a.groove_w_factor * d
             self.Gd = (a.tongue_h - self.zc) + d * (1 - a.compress)
             self.g_mid = self.back / 2                   # groove centre line, offset from interior
-            self.ramp = a.compress * d + 0.2             # lever pull-down
-            self.vS = 1.6                                # keeper ledge top, above the lid rim
-            self.vP0 = self.vS + self.zc + self.ramp     # lever underside, world z
-            if mode == "inplace":
-                self.strap_setup()
+            self.strap_setup()
 
     def off(self, o):
         """Interior footprint grown by o (concentric rounded rectangle)."""
@@ -330,71 +326,21 @@ class Case:
             tabs.append(self.place(t, (x, y, ang)))
         return union(bumps), union(tabs)
 
-    # ---- turn-lock levers (sealed)
+    # ---- latch sites (sealed)
     def latch_sites(self):
-        """(x, y, outward normal angle in degrees) of each lever, on the wall's
-        outer face (not the flange face)."""
+        """(x, y, outward normal angle in degrees) of each latch strap, on the
+        wall's outer face (not the flange face): four (two on the front, one
+        on each end) or three (all on the front, so the lid prints shorter)."""
         w, Wi, Li = self.a.wall, self.Wi, self.Li
+        if self.n_straps == 3:
+            e = strap3_end(self.a)
+            return [(Wi + w, e, 0), (Wi + w, Li / 2, 0), (Wi + w, Li - e, 0)]
         return [(Wi + w, Li * 0.25, 0), (Wi + w, Li * 0.75, 0),
                 (Wi / 2, Li + w, 90), (Wi / 2, -w, -90)]
 
     def place(self, m, site):
         x, y, ang = site
         return m.rotate((0, 0, ang)).translate((x, y, 0))
-
-    def lever_local(self):
-        """One lever in its closed pose, local frame: u (x) outward from the
-        wall face, t (y) along the wall, z as in the case. It turns on a
-        vertical M3 screw at C. Closed, its arm reaches into a slot in the lid
-        flange and its ramped underside holds the lid down on the gasket; a
-        ridge under the arm drops into a groove in the slot (the detent)."""
-        a, Fw = self.a, self.Fw
-        Cu = Fw + 4.5
-        z0, t = self.vP0, a.lever_t
-        plan = (CrossSection.circle(5.0, quality=SEG).translate((Cu, 0))
-                + CrossSection.square((Cu - (Fw - 2.0), 6.0)).translate((Fw - 2.0, -3.0))
-                + rrect(Cu - 3.0, 0, Cu + 3.0, a.lever_len, 3.0))
-        lever = slab(plan, z0, z0 + t)
-        # arm underside inside the slot: lead-in ramp, flat, ridge
-        r, rd = self.ramp, a.detent
-        prof = CrossSection([[(-3.0, z0), (-1.0, z0 - r), (0.8, z0 - r), (1.6, z0 - r - rd),
-                              (2.4, z0 - r), (3.0, z0 - r), (3.0, z0 + 0.5), (-3.0, z0 + 0.5)]])
-        lever = lever + along_x(prof, Fw - 2.0, Fw - 0.1)
-        hole = Manifold.cylinder(t + 4, a.screw_clear_r, quality=SEG).translate((Cu, 0, z0 - 2))
-        return lever - hole
-
-    def boss_local(self):
-        """Base boss the lever turns on: a column on the flange face, a
-        45-degree gusset below it, a pilot hole for the M3 screw on top."""
-        a, Fw, Hh = self.a, self.Fw, self.Hh
-        Cu, br = Fw + 4.5, 4.2
-        col = CrossSection.batch_hull([CrossSection.circle(br, quality=SEG).translate((Cu, 0)),
-                                       CrossSection.square((1.0, 2 * br)).translate((Fw - 1.0, -br))])
-        fh = a.flange_h
-        boss = slab(col, -fh, 0.0) + slab(CrossSection.circle(br, quality=SEG).translate((Cu, 0)), -0.5, self.vP0)
-        drop = Cu + br + 1.0
-        gus = Manifold.batch_hull([slab(col, -fh - 0.01, -fh),
-                                   slab(CrossSection.square((1.0, 2 * br)).translate((-1.0, -br)), -fh - drop, -fh - drop + 0.01)])
-        boss = (boss + gus) ^ box(-1, -10, -Hh, Cu + 10, 10, self.vP0)
-        pilot = Manifold.cylinder(11, a.screw_pilot_r, quality=SEG).translate((Cu, 0, self.vP0 - 10))
-        return boss - pilot
-
-    def slot_local(self):
-        """Cut in the lid flange: the arm's swept path, plus the detent groove."""
-        a, Fw = self.a, self.Fw
-        Cu = Fw + 4.5
-        arm = box(Fw - 2.3, -3.3, self.vS, Fw + 1.0, 3.3, self.vP0 + a.lever_t + 0.4)
-        sweep = union([spin_z(arm, Cu, 0, -ang) for ang in range(0, 104, 4)])
-        groove = along_x(CrossSection([[(0.6, self.vS + 0.01), (1.6, self.vS - a.detent - 0.05), (2.6, self.vS + 0.01)]]),
-                         Fw - 2.6, Fw + 0.1)
-        return sweep + groove
-
-    def sealed_latch(self):
-        sites = self.latch_sites()
-        bosses = union([self.place(self.boss_local(), s) for s in sites])
-        slots = union([self.place(self.slot_local(), s) for s in sites])
-        levers = [self.place(self.lever_local(), s) for s in sites]
-        return bosses, slots, levers
 
     def hinge_rise(self):
         """How far the gasket can push the lid up at the hinge: the play
@@ -410,9 +356,9 @@ class Case:
         return (lift_limit(teardrop(rb, +1, cap=rb + a.roof), rod, +1)        # rod up in the base hole
                 + lift_limit(teardrop(rl, -1, cap=rl + a.roof), rod, -1))     # lid up round the rod
 
-    # ---- latch straps (sealed, print in place)
-    # Local frame as for the levers: u outward from the wall's outer face, t
-    # along the wall, z as in the lid's frame (closed, before the zc lift).
+    # ---- latch straps (sealed, both modes: they print with the lid)
+    # Local frame: u outward from the wall's outer face, t along the wall,
+    # z as in the lid's frame (closed, before the zc lift).
     # The strap hangs from a hinge at the lid's top edge, axis along t.
     def strap_setup(self):
         a, Fw = self.a, self.Fw
@@ -598,15 +544,6 @@ class Case:
         clip = clip.translate((-clip.bounding_box()[0], -clip.bounding_box()[1], 0))
         return union([rod, clip.translate((0, w, 0)), clip.translate((2 * self.a.head_r + 3, w, 0))])
 
-    def levers_print(self):
-        """All levers laid flat, upside down (ridge and ramp on top)."""
-        parts = []
-        for i in range(len(self.latch_sites())):
-            m = self.lever_local().rotate((180, 0, 0))
-            lo = m.bounding_box()
-            parts.append(m.translate((-lo[0] + i * 18.0, -lo[1], -lo[2])))
-        return union(parts)
-
     def gasket_tpu(self):
         """Printed TPU ring for the groove: hollow, so it squashes more easily."""
         d, gm = self.a.cord_d, self.g_mid
@@ -654,14 +591,15 @@ class Case:
         bk, lk = self.hinge(mode)
         if self.a.carry:
             base = base + self.carry_lugs()
-        if self.sealed and mode == "inplace":
+        if self.sealed:
             bcut, lcut, sk = self.strap_latch()
             return (base + bk) - self.groove_cut - bcut, (lid - lcut) + lk + sk
-        if self.sealed:
-            bosses, slots, self.levers = self.sealed_latch()
-            return (base + bk + bosses) - self.groove_cut, (lid + lk) - slots
         bl, ll = self.snap_latch()
         return base + bk + bl, lid + lk + ll
+
+    def lid_print(self, lid):
+        """The lid as it prints: sealed, with its straps folded out flat."""
+        return lid + union(self.straps(90)) if self.sealed else lid
 
     def open_lid(self, lid, deg):
         """Rotate the lid open by `deg` about the hinge axis (180 = flat)."""
@@ -741,13 +679,14 @@ def bed_text(bed):
 
 def check(case, base, lid, mode, log):
     """Geometry checks: parts separate, lid swings 0..180 without hitting the
-    base, books fit, levers clear of both halves when closed."""
+    base, books fit, latch straps clear and latching as designed."""
     problems = []
-    straps = case.sealed and mode == "inplace"
-    if straps:
-        lid_open = lid + union(case.straps(90))       # straps folded out, as printed
-    else:
-        lid_open = lid
+    straps = case.sealed
+    lid_open = case.lid_print(lid)                    # straps folded out, as printed
+    if straps and mode == "pinned":
+        k = len(lid_open.decompose())
+        if k != 1 + len(case.latch_sites()):
+            problems.append(f"lid print is {k} bodies, expected {1 + len(case.latch_sites())} (a strap fused)")
     if mode == "inplace":
         parts = (base + case.open_lid(lid_open, 180)).decompose()
         want = 2 + (len(case.latch_sites()) if straps else 0)
@@ -785,13 +724,6 @@ def check(case, base, lid, mode, log):
     msg = f"    check: lid swings 0-180 deg clear (worst overlap {worst:.3f} mm3), books fit"
     if straps:
         msg += "\n" + check_straps(case, base, lid, problems)
-    elif case.sealed:
-        # levers are posed for the latched lid, which rides zc above the rim
-        lid_up = lid.translate((0, 0, case.zc))
-        ov = max(max((lv ^ lid_up).volume(), (lv ^ base).volume()) for lv in case.levers)
-        if ov > 0.05:
-            problems.append(f"a lever hits the case when closed (overlap {ov:.2f} mm3)")
-        msg += f", levers clear (worst {ov:.3f} mm3)"
     log(msg)
     return problems
 
@@ -858,7 +790,10 @@ def parse_args(argv=None):
     p.add_argument("--units", choices=["mm", "in"], default="mm", help="units of the three book sizes")
     p.add_argument("--counts", default="1,2,3,4,5", help="comma list of book counts")
     p.add_argument("--mode", choices=["inplace", "pinned", "both"], default="inplace")
-    p.add_argument("--sealed", action="store_true", help="gasket, tongue and four latches: levers on screws (pinned) or printed-in-place straps (inplace)")
+    p.add_argument("--sealed", action="store_true", help="gasket, tongue and latch straps that print with the lid (no screws)")
+    p.add_argument("--straps", choices=["auto", "4", "3"], default="auto",
+                   help="sealed: 4 latch straps (front and ends), 3 (front only: the lid prints shorter, "
+                        "the ends seal less surely), or auto: 4, or 3 if only that fits --bed")
     p.add_argument("--gasket", choices=["cord", "tpu"], default="cord", help="sealed: silicone cord (buy) or a printed TPU ring")
     p.add_argument("--name", default="book", help="file name prefix")
     p.add_argument("--out", default="stl", help="output folder")
@@ -932,12 +867,7 @@ def parse_args(argv=None):
                    help="rim flange width beyond the wall (default: whatever makes the rim 6.0 mm with the wall, at least 4.4)")
     g.add_argument("--flange-h", dest="flange_h", type=float, default=4.8, help="base flange height below the seam")
     g.add_argument("--flange-h-lid", dest="flange_h_lid", type=float, default=5.5, help="lid flange height above the seam")
-    g.add_argument("--lever-t", dest="lever_t", type=float, default=4.0, help="lever plate thickness")
-    g.add_argument("--lever-len", dest="lever_len", type=float, default=20.0, help="lever handle length")
-    g.add_argument("--detent", type=float, default=0.3, help="height of the click ridge (under a lever arm, or on a strap's hook)")
-    g.add_argument("--screw-pilot-r", dest="screw_pilot_r", type=float, default=1.3, help="M3 pilot hole radius in the boss")
-    g.add_argument("--screw-clear-r", dest="screw_clear_r", type=float, default=1.7, help="M3 clearance hole radius in the lever")
-    g = p.add_argument_group("sealed, print-in-place latch straps (mm)")
+    g = p.add_argument_group("sealed, latch straps (mm)")
     g.add_argument("--strap-w", dest="strap_w", type=float, default=14.0, help="strap width")
     g.add_argument("--strap-t", dest="strap_t", type=float, default=3.0, help="strap thickness")
     g.add_argument("--strap-kr", dest="strap_kr", type=float, default=4.0, help="strap hinge knuckle radius")
@@ -972,7 +902,50 @@ def parse_args(argv=None):
     if a.strap_pin_clear is None:
         a.strap_pin_clear = round(a.pin_clear + 0.05, 3)
     a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
+    if a.sealed and a.straps == "3" and not strap3_fits(a):
+        span = 2 * (a.strap_w / 2 + a.strap_gap + a.strap_lk + 1.0) + 1.0
+        p.error(f"--straps 3: the book is too short for three latch straps on the front; it needs a height "
+                f"of at least {math.ceil(2 * (strap3_end(a) + span) - 2 * a.clear_xy)} mm (or use --straps 4)")
     return a
+
+
+def strap3_end(a):
+    """Three straps: how far the end ones sit from the inside ends, as near
+    the corners as the lid knuckles and the straight wall allow (the nearer,
+    the better the ends are held down)."""
+    ri = max(a.corner_r - a.wall, 0.5)
+    return ri + a.strap_w / 2 + a.strap_gap + a.strap_lk + 2.0
+
+
+def strap3_fits(a):
+    """Room on the front for three straps: each one's cut through the lid
+    (strap, gaps and lid knuckles, +1 mm) clear of the next by 1 mm."""
+    Li = a.book_h + 2 * a.clear_xy
+    span = 2 * (a.strap_w / 2 + a.strap_gap + a.strap_lk + 1.0) + 1.0
+    return Li / 2 - strap3_end(a) >= span
+
+
+def make_case(a, n, mode):
+    """Build one case: (case, base, lid). Sealed with --straps auto: four
+    latch straps, or three on the front if only the three-strap print fits
+    --bed (the sizes come from this book and count, never a table)."""
+    case = Case(a, n, mode, straps=3 if a.straps == "3" else 4)
+    base, lid = case.build(mode)
+    if case.sealed and a.straps == "auto" and a.bed and strap3_fits(a) and not fits_bed(print_part(case, base, lid, mode), *a.bed):
+        c3 = Case(a, n, mode, straps=3)
+        b3, l3 = c3.build(mode)
+        if fits_bed(print_part(c3, b3, l3, mode), *a.bed):
+            return c3, b3, l3
+    return case, base, lid
+
+
+def print_part(case, base, lid, mode):
+    """The part whose size decides the bed: the one-piece print, or the
+    two-piece lid with its straps folded out (it is never smaller than the
+    base)."""
+    if mode == "inplace":
+        return base + case.open_lid(case.lid_print(lid), 180)
+    return case.lid_print(lid).rotate((0, 180, 0))
 
 
 def variant_name(a):
@@ -1016,9 +989,8 @@ def generate(a, out_for, log=print):
     failed = False
     for n in counts:
         for mode in modes:
-            case = Case(a, n, mode)
-            base, lid = case.build(mode)
-            tag = f"{a.name}-{n}book-{var}"
+            case, base, lid = make_case(a, n, mode)
+            tag = f"{a.name}-{n}book-{var}" + ("-3straps" if case.n_straps == 3 else "")
             B = case.back
             log(f"  {n} book(s), {var}, {'one piece, print in place' if mode == 'inplace' else 'two piece'}: "
                 f"inside {case.Wi:.1f} x {case.Li:.1f} x {case.Di:.1f} mm, "
@@ -1030,15 +1002,11 @@ def generate(a, out_for, log=print):
                 failed |= bool(probs)
             out = []
             if mode == "inplace":
-                if case.sealed:
-                    lid = lid + union(case.straps(90))
-                out.append(put(base + case.open_lid(lid, 180), mode, f"{tag}-inplace.stl", n, "inplace"))
+                out.append(put(print_part(case, base, lid, mode), mode, f"{tag}-inplace.stl", n, "inplace"))
             else:
                 out.append(put(base, mode, f"{tag}-base.stl", n, "base"))
-                out.append(put(lid.rotate((0, 180, 0)), mode, f"{tag}-lid.stl", n, "lid"))
+                out.append(put(print_part(case, base, lid, mode), mode, f"{tag}-lid.stl", n, "lid"))
                 out.append(put(case.pin_print(), mode, f"{a.name}-{var}-hinge-pin.stl", None, "hinge-pin"))
-                if case.sealed:
-                    out.append(put(case.levers_print(), mode, f"{a.name}-{var}-levers.stl", None, "levers"))
             if case.sealed and a.gasket == "tpu":
                 out.append(put(case.gasket_tpu(), mode, f"{a.name}-{var}-gasket-tpu.stl", None, "gasket-tpu",
                                already_on_bed=True))
@@ -1048,8 +1016,8 @@ def generate(a, out_for, log=print):
                 if r["fits_your_bed"] is False:
                     hint = " (use --mode pinned: base and lid print separately)" if mode == "inplace" else ""
                     log(f"    NOTE: {r['name']} does not fit your {a.bed[0]:g} x {a.bed[1]:g} bed{hint}")
-            if mode == "pinned" and case.sealed:
-                log(f"       {len(case.latch_sites())} x M3x10 pan-head screws for the levers")
+            if case.n_straps == 3:
+                log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone")
             if case.sealed and a.gasket == "cord" and n == counts[0] and mode == modes[0]:
                 log(f"       gasket: {a.cord_d:g} mm silicone cord, {case.cord_length():.0f} mm "
                     f"({case.cord_length() / 304.8:.2f} ft) per case")

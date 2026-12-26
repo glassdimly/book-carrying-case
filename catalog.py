@@ -13,7 +13,7 @@ light) and both ways of printing, and lays the files out by printer size:
     print-in-place-big-bed/         one print, already hinged, printed open flat
       plain/  plain-light/  sealed/  sealed-light/
 
-Files a case shares with every other count (hinge pin, levers, TPU gasket)
+Files a case shares with every other count (hinge pin, TPU gasket)
 are written once per folder. Use --zips DIR to also write one zip per folder.
 
   python catalog.py --name thinspace --width 133.35 --height 203.2 \\
@@ -34,7 +34,7 @@ import bookcase
 STYLES = [  # (folder, extra bookcase.py args, one-line description)
     ("plain", [], "three snap latches (front and both ends), not sealed"),
     ("plain-light", ["--light"], "plain, thinner walls and panels"),
-    ("sealed", ["--sealed", "--gasket", "tpu"], "gasket and four locking latches, splash-proof"),
+    ("sealed", ["--sealed", "--gasket", "tpu"], "gasket and four latch straps that click shut, splash-proof"),
     ("sealed-light", ["--sealed", "--gasket", "tpu", "--light"], "sealed, thinner walls and panels"),
 ]
 WAYS = {  # mode -> (folder, title)
@@ -44,9 +44,8 @@ WAYS = {  # mode -> (folder, title)
 PART_NOTES = {
     "inplace": "the whole case, printed open flat",
     "base": "bottom half, print on its back",
-    "lid": "top half, print on its back",
+    "lid": "top half, print on its back (sealed: with its latch straps, folded out)",
     "hinge-pin": "printed hinge rod with a head, plus 2 snap clips (1 spare); same for every count",
-    "levers": "4 turn-lock levers, each on an M3x10 pan-head screw; same for every count",
     "gasket-tpu": "optional printed TPU gasket; or buy 2.62 mm silicone cord (see README)",
     "fit-gauge": "3 mm frame with the inside footprint: drop a book in to check the fit",
 }
@@ -88,7 +87,8 @@ def start_here(name, book, records, coupon):
           "   - Each file's smallest bed is in the tables below. Bambu A1/P1S/X1 beds are 256 x 256.",
           "2. **Plain or sealed?** Plain has three snap latches, on the front and both ends: quick,",
           "   light, keeps dust out. Press each tab outward to open. Sealed has a",
-          "   gasket and four locking latches that won't shake open: splash-proof, heavier.",
+          "   gasket and four latch straps, printed with the lid, that click shut and won't shake",
+          "   open: splash-proof, heavier, no screws.",
           "3. **Regular or light?** Light has thinner walls and panels, same outside size, same",
           "   hinge and latches. The panels flex more when the case is empty.",
           "4. **How many books?** The number is in the file name (`1book` to `5book`).", ""]
