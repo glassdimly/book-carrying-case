@@ -64,6 +64,17 @@ The knuckles are 11 mm across (`--knuckle-r 5.5`) round a 5 mm pin
 five knuckles, each about 38 mm long. The printed pin lies flat on the bed,
 so its layers run along its length, which is its strong direction.
 
+Each knuckle is braced by ribs on the outside of the hinge wall: 2.4 mm
+plates (`--rib-t`, 0 for none), one flush with each end of the knuckle and
+more between so they're at most 20 mm apart (`--rib-spacing`). A rib runs
+from the knuckle all the way to the floor (base) or the top panel (lid), so
+a twist on the knuckle goes into the panel instead of tearing the thin wall
+where the knuckle's web used to stop (on the first sealed 2-book print, the
+web reached 19 mm down a 27 mm wall, and the wall broke below it when the
+fused hinge was forced free). The rib's sloping edge is steeper than 45
+degrees, and the ribs stay inside the knuckle's own length, so they need no
+supports and don't touch the other half as the lid swings.
+
 A picture guide to the sealed case's parts and how they work together is in
 `explainer/`: `book-case-guide.jpg`, and an interactive 3D page
 (`index.html`, served with `scene.json`; rebuild that with
@@ -96,6 +107,14 @@ it with `python explainer/inplace_guide.py`).
     strap outward. The lever-style turning latch can't print in place,
     because its arm would float in mid-air above the base; a strap printed
     folded out lies flat on the bed instead.
+    A strap and the lid knuckles beside it all touch the bed, and the first
+    layer is squashed wider than the rest: on the first print, with 0.5 mm
+    between them, the straps welded shut. Now the gap is 0.8 mm
+    (`--strap-gap`), the edges on the bed either side of it have a 0.6 mm 45°
+    bevel (`--bed-chamfer`), so the first layer has 2 mm, the strap knuckle
+    clears the lid wall by 0.8 mm (`--strap-wall-gap`), and the strap's pin
+    has 0.15 mm more room than the main hinge's (`--strap-pin-clear`). The
+    lid knuckles' webs run down the wall to the flange, to brace them.
 - **Hinge.** Either style. The gasket pushes the lid up until the hinge holes
   sit on the pin; the script works out how far that is from the holes' actual
   pointed shapes (0.99 mm in-place with the PETG gap, 0.85 mm with the PLA
@@ -199,7 +218,8 @@ divided by the number of books.
 | sealed: lid won't latch | lower `--compress` (0.20) |
 | sealed: leaks | raise `--compress` (try 0.25) |
 | sealed: lever or strap too loose / too stiff to click | change `--detent` (0.3) |
-| sealed in-place: strap hinge prints fused | raise `--pin-clear` (0.45 PETG, 0.35 PLA); it sets both hinges |
+| sealed in-place: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.6 PETG, 0.5 PLA) |
+| hinge tears the wall when forced | keep the ribs (`--rib-t` 2.4); free a fused hinge with a little rocking, not one hard twist |
 | hinge turns but rattles | lower `--pin-clear` by 0.05 at a time |
 | case too floppy when empty | raise `--floor` (1.6) to 2.0 |
 | want it lighter still | `--light` (1.2 mm walls and panels; the panels flex more than twice as much as at 1.6) |

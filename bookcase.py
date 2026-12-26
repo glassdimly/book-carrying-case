@@ -16,6 +16,7 @@ Hinge styles (--mode):
            two snap clips (one spare). Push the rod through the knuckles,
            then press a clip into the groove at the far end: the head and
            the clip stop it sliding out either way.
+  Both: ribs tie each knuckle to the floor or top panel (--rib-t).
 
 Closures:
   default  three snap tabs: the middle of the front and of each end. Light,
@@ -197,14 +198,19 @@ class Case:
         return base, lid
 
     # ---- hinge
-    def knuckle_profile(self, owner):
+    def knuckle_profile(self, owner, rib=False):
         """(x, z) section of one knuckle plus the web joining it to its wall.
         Base webs sit below the seam, lid webs above it, so neither crosses
-        the other half's path when the lid swings."""
+        the other half's path when the lid swings. rib=True: the web runs
+        all the way to the floor (base) or the top panel (lid), so a twist on
+        the knuckle goes into the panel, not the thin wall; its sloping edge
+        is steeper than 45 degrees whenever the half is deeper than the web."""
         a = self.a
         R, ax, Hh = a.knuckle_r, self.ax, self.Hh
         wall_x = -a.wall / 2                      # web runs into the middle of the wall
         h = (wall_x - ax) + R * math.sqrt(2)      # 45-degree tangent meets the wall here
+        if rib:
+            h = max(h, Hh)
         circle = CrossSection.circle(R, quality=SEG).translate((ax, 0))
         s = -1 if owner == "base" else 1
         seg = CrossSection.hull_points([(wall_x, 0), (wall_x + 0.01, 0),
@@ -212,6 +218,15 @@ class Case:
         web = CrossSection.batch_hull([circle, seg])
         half = CrossSection.square((80, Hh)).translate((ax - 30, -Hh if owner == "base" else 0))
         return circle + (web ^ half)
+
+    def rib_spots(self, ya, yb):
+        """Start of each hinge rib along a knuckle from ya to yb: one flush
+        with each end, more between so they're at most --rib-spacing apart."""
+        t, L = self.a.rib_t, yb - ya
+        if L <= 2 * t:
+            return [ya]
+        n = max(2, math.ceil((L - t) / self.a.rib_spacing) + 1)
+        return [ya + i * (L - t) / (n - 1) for i in range(n)]
 
     def hinge(self, mode):
         a = self.a
@@ -225,6 +240,14 @@ class Case:
         prof = {o: self.knuckle_profile(o) for o in ("base", "lid")}
         base_k = union([along_y(prof["base"], *segs[i]) for i in range(0, k, 2)])
         lid_k = union([along_y(prof["lid"], *segs[i]) for i in range(1, k, 2)])
+        if a.rib_t > 0:
+            rib = {o: self.knuckle_profile(o, rib=True) for o in ("base", "lid")}
+            ribs = {"base": [], "lid": []}
+            for i, (ya, yb) in enumerate(segs):
+                o = "base" if i % 2 == 0 else "lid"
+                ribs[o] += [along_y(rib[o], y, y + a.rib_t) for y in self.rib_spots(ya, yb)]
+            base_k = union([base_k] + ribs["base"])
+            lid_k = union([lid_k] + ribs["lid"])
 
         if mode == "inplace":
             # Solid pin, part of the base, through every knuckle. It prints with
@@ -384,9 +407,10 @@ class Case:
     def strap_setup(self):
         a, Fw = self.a, self.Fw
         kr, st = a.strap_kr, a.strap_t
-        # hinge axis: the knuckle clears the lid wall and the strap plate clears
-        # both flanges by 0.4 mm; the knuckle's top is flush with the lid's top
-        self.uH = max(kr + 0.4, Fw + 0.4 + st - kr)
+        # hinge axis: the knuckle clears the lid wall by --strap-wall-gap and
+        # the strap plate clears both flanges by at least 0.4 mm; the knuckle's
+        # top is flush with the lid's top
+        self.uH = max(kr + a.strap_wall_gap, Fw + 0.4 + st - kr)
         self.zH = self.Hh - kr
         self.u_plate = self.uH + kr - st                  # strap plate's inner face
         self.z_ceil = -a.flange_h                         # underside of the base flange (world z)
@@ -409,7 +433,7 @@ class Case:
         a = self.a
         kr, sw, uH, zH = a.strap_kr, a.strap_w / 2, self.uH, self.zH
         rp = a.strap_pin_d / 2
-        rh = rp + a.pin_tip + a.pin_clear
+        rh = rp + a.pin_tip + a.strap_pin_clear
         knuckle = (teardrop(kr, +1).rotate(-90) ^ CrossSection.square((2 * kr, 4 * kr)).translate((-kr, -2 * kr)))
         strap = along_y(knuckle.translate((uH, zH)), -sw, sw)
         strap = strap + box(self.u_plate, -sw, self.z_bot, uH + kr, sw, zH)
@@ -420,17 +444,36 @@ class Case:
                               (self.u_tip, zt - s)]])
         strap = strap + along_y(hook, -sw, sw)
         hole = teardrop(rh, +1, cap=rh + a.roof).rotate(90).translate((uH, zH))
-        return strap - along_y(hole, -sw - 1, sw + 1)
+        strap = strap - along_y(hole, -sw - 1, sw + 1)
+        # 45-degree bevel on the long edges of the face that lies on the bed,
+        # so the first layer (squashed wider than the rest) can't weld the
+        # strap to the lid knuckles beside it
+        c, uo = a.bed_chamfer, uH + kr
+        if c > 0:
+            for sg in (1, -1):
+                tri = CrossSection.hull_points([(uo - c - 1, sg * (sw + 1)), (uo + 1, sg * (sw + 1)),
+                                                (uo + 1, sg * (sw - c - 1))])
+                strap = strap - slab(tri, self.z_bot - 1, self.Hh + 1)
+        return strap
 
     def strap_knuckles_local(self):
         """Lid knuckles either side of the strap, and the pin (part of the lid)
-        that bridges between them through the strap's knuckle."""
+        that bridges between them through the strap's knuckle. Each knuckle's
+        web runs down the lid wall to the flange, to spread a twist on it into
+        the wall; its edges on the bed are bevelled beside the strap."""
         a, w = self.a, self.a.wall
-        kr, sw, g, lk, uH, zH, Hh = a.strap_kr, a.strap_w / 2, a.knuckle_gap, a.strap_lk, self.uH, self.zH, self.Hh
+        kr, sw, g, lk, uH, zH, Hh = a.strap_kr, a.strap_w / 2, a.strap_gap, a.strap_lk, self.uH, self.zH, self.Hh
         td = teardrop(kr, +1).translate((uH, zH))
-        seg = CrossSection.square((0.01, Hh - (zH - kr))).translate((-w / 2, zH - kr))
+        z0 = min(zH - kr, a.flange_h_lid)
+        seg = CrossSection.square((0.01, Hh - z0)).translate((-w / 2, z0))
         prof = CrossSection.batch_hull([td, seg]) ^ CrossSection.square((40, 40)).translate((-20, Hh - 40))
         ks = union([along_y(prof, sw + g, sw + g + lk), along_y(prof, -sw - g - lk, -sw - g)])
+        c = a.bed_chamfer
+        if c > 0:
+            for sg in (1, -1):
+                tri = CrossSection.hull_points([(sg * (sw + g - 1), Hh - c - 1), (sg * (sw + g - 1), Hh + 1),
+                                                (sg * (sw + g + c + 1), Hh + 1)])
+                ks = ks - along_x(tri, 0, uH + kr + 1)
         rp = a.strap_pin_d / 2
         pin = along_y(teardrop(rp, +1, cap=rp + a.pin_tip).translate((uH, zH)), -sw - g - lk / 2, sw + g + lk / 2)
         return ks + pin
@@ -438,7 +481,7 @@ class Case:
     def strap_lid_cut_local(self):
         """Room in the lid's flange chamfer for the strap's knuckle to turn."""
         a = self.a
-        kr, sw, g = a.strap_kr, a.strap_w / 2, a.knuckle_gap
+        kr, sw, g = a.strap_kr, a.strap_w / 2, a.strap_gap
         cyl = along_y(CrossSection.circle(kr + g, quality=SEG).translate((self.uH, self.zH)), -sw - g, sw + g)
         return cyl ^ box(0, -sw - 2, -1, self.uH + kr + 2, sw + 2, self.Hh + 2)
 
@@ -752,6 +795,10 @@ def parse_args(argv=None):
     g.add_argument("--knuckle-r", dest="knuckle_r", type=float, default=5.5, help="knuckle radius (11 mm across)")
     g.add_argument("--knuckle-gap", dest="knuckle_gap", type=float, default=0.5, help="gap between knuckles and to the other half's wall")
     g.add_argument("--hinge-inset", dest="hinge_inset", type=float, default=3.0)
+    g.add_argument("--rib-t", dest="rib_t", type=float, default=2.4,
+                   help="thickness of the ribs that tie each hinge knuckle to the floor or top panel (0: none)")
+    g.add_argument("--rib-spacing", dest="rib_spacing", type=float, default=20.0,
+                   help="most space between hinge ribs along a knuckle (one is flush with each end)")
     g.add_argument("--pin-d", dest="pin_d", type=float, default=5.0, help="hinge pin diameter (printed in both modes)")
     g.add_argument("--pin-tip", dest="pin_tip", type=float, default=0.25, help="inplace: how far the printed pin's point reaches past its circle")
     g.add_argument("--pin-clear", dest="pin_clear", type=float, default=None,
@@ -798,6 +845,15 @@ def parse_args(argv=None):
     g.add_argument("--strap-lk", dest="strap_lk", type=float, default=4.5, help="length of each lid knuckle beside a strap")
     g.add_argument("--strap-tab", dest="strap_tab", type=float, default=5.0, help="pull tab below the hook")
     g.add_argument("--strap-ramp-deg", dest="strap_ramp_deg", type=float, default=30.0, help="slope of the ramp on the hook's tip")
+    g.add_argument("--strap-gap", dest="strap_gap", type=float, default=0.8,
+                   help="gap between a strap and the lid knuckles beside it (and round its knuckle)")
+    g.add_argument("--strap-wall-gap", dest="strap_wall_gap", type=float, default=0.8,
+                   help="gap between a strap's knuckle and the lid wall")
+    g.add_argument("--strap-pin-clear", dest="strap_pin_clear", type=float, default=None,
+                   help="gap round a strap's printed pin (default --pin-clear + 0.15)")
+    g.add_argument("--bed-chamfer", dest="bed_chamfer", type=float, default=0.6,
+                   help="45-degree bevel on the bed-side edges either side of each strap gap, "
+                        "so the squashed first layer can't weld a strap shut (0: none)")
     a = p.parse_args(argv)
     if a.bed is not None and len(a.bed) != 2:
         p.error("--bed takes width x depth, e.g. 220x220")
@@ -811,6 +867,8 @@ def parse_args(argv=None):
         a.flange = max(4.4, 6.0 - a.wall)            # same rim, and outside size, whatever the wall
     if a.pin_clear is None:
         a.pin_clear = 0.45 if a.material == "petg" else 0.35
+    if a.strap_pin_clear is None:
+        a.strap_pin_clear = round(a.pin_clear + 0.15, 3)
     a.density = 1.27 if a.material == "petg" else 1.24      # g/cm3
     return a
 

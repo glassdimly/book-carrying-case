@@ -68,7 +68,7 @@ const OPTION_DEFAULTS = Object.freeze({
   // shell
   wall: null, floor: null, corner_r: 3.0, lip_h: 2.0, lip_clear: 0.25,
   // hinge
-  knuckle_r: 5.5, knuckle_gap: 0.5, hinge_inset: 3.0, pin_d: 5.0, pin_tip: 0.25,
+  knuckle_r: 5.5, knuckle_gap: 0.5, hinge_inset: 3.0, rib_t: 2.4, rib_spacing: 20.0, pin_d: 5.0, pin_tip: 0.25,
   pin_clear: null, roof: 0.6, pin_r_base: 2.65, pin_r_lid: 2.85, pin_flat: 0.4,
   head_r: 5.0, head_t: 2.0, clip_t: 1.6, clip_snap: 0.25, end_gap: 0.3,
   // snap latch, unsealed
@@ -79,7 +79,8 @@ const OPTION_DEFAULTS = Object.freeze({
   detent: 0.3, screw_pilot_r: 1.3, screw_clear_r: 1.7,
   // sealed, print-in-place latch straps
   strap_w: 14.0, strap_t: 3.0, strap_kr: 4.0, strap_pin_d: 3.0, strap_lk: 4.5,
-  strap_tab: 5.0, strap_ramp_deg: 30.0,
+  strap_tab: 5.0, strap_ramp_deg: 30.0, strap_gap: 0.8, strap_wall_gap: 0.8, strap_pin_clear: null,
+  bed_chamfer: 0.6,
 });
 
 export const OPTION_NAMES = Object.freeze(Object.keys(OPTION_DEFAULTS));
@@ -87,7 +88,7 @@ export const OPTION_NAMES = Object.freeze(Object.keys(OPTION_DEFAULTS));
 /**
  * The complete parameter object: OPTION_DEFAULTS overlaid with `partial`, then
  * the same resolution as bookcase.py parse_args (wall, floor, flange,
- * pin_clear and density from sealed, light and material).
+ * pin_clear, strap_pin_clear and density from sealed, light and material).
  *
  * Book size: give book_w/book_h/book_t in mm, or width/height/thickness with
  * units 'mm' or 'in' (converted exactly as parse_args does). counts may be an
@@ -118,6 +119,7 @@ export function defaults(partial = {}) {
   if (a.floor === null) a.floor = a.light ? 1.2 : 1.6;
   if (a.flange === null) a.flange = Math.max(4.4, 6.0 - a.wall);   // same rim, and outside size, whatever the wall
   if (a.pin_clear === null) a.pin_clear = a.material === 'petg' ? 0.45 : 0.35;
+  if (a.strap_pin_clear === null) a.strap_pin_clear = Math.round((a.pin_clear + 0.15) * 1000) / 1000;
   a.density = a.material === 'petg' ? 1.27 : 1.24;                  // g/cm3
   return a;
 }
@@ -129,7 +131,8 @@ export const LIMITS = Object.freeze({
   book_w: [20, 400], book_h: [20, 400], book_t: [2, 150],
   clear_xy: [0, 5], per_book: [0, 5], clear_z: [0, 10],
   wall: [1.0, 6.0], floor: [0.8, 5.0], corner_r: [0, 15], lip_h: [1.0, 6.0], lip_clear: [0.05, 1.0],
-  knuckle_r: [3.0, 12.0], knuckle_gap: [0.2, 1.5], hinge_inset: [0, 20], pin_d: [3.0, 10.0],
+  knuckle_r: [3.0, 12.0], knuckle_gap: [0.2, 1.5], hinge_inset: [0, 20], rib_t: [0, 6.0], rib_spacing: [8, 100],
+  pin_d: [3.0, 10.0],
   pin_tip: [0, 1.0], pin_clear: [0.1, 1.0], roof: [0, 2.0], pin_r_base: [1.5, 6.5], pin_r_lid: [1.5, 7.0],
   pin_flat: [0, 1.0], head_r: [2.5, 12.0], head_t: [1.0, 5.0], clip_t: [0.8, 4.0], clip_snap: [0, 0.6],
   end_gap: [0.1, 1.0],
@@ -140,7 +143,8 @@ export const LIMITS = Object.freeze({
   lever_t: [2.0, 8.0], lever_len: [10, 40], detent: [0.1, 1.0], screw_pilot_r: [0.8, 2.5],
   screw_clear_r: [1.0, 2.5],
   strap_w: [6, 30], strap_t: [1.5, 6.0], strap_kr: [2.5, 8.0], strap_pin_d: [1.5, 8.0], strap_lk: [2.0, 10.0],
-  strap_tab: [2.0, 15.0], strap_ramp_deg: [10, 60],
+  strap_tab: [2.0, 15.0], strap_ramp_deg: [10, 60], strap_gap: [0.2, 2.0], strap_wall_gap: [0.2, 2.0],
+  strap_pin_clear: [0.1, 1.2], bed_chamfer: [0, 1.5],
 });
 export const MAX_STACK = 400;     // mm of books in the biggest case
 export const MAX_COUNTS = 10;     // entries in counts
@@ -216,12 +220,12 @@ export function validate(a) {
     const s = a.compress * a.cord_d + 0.2;
     const uRc = 0.5 + s / Math.tan(a.strap_ramp_deg * Math.PI / 180) + 0.4 + 0.45;
     if (uRc + 0.45 + 0.3 > a.flange) errs.push("latch strap: hook doesn't fit under the flange; raise flange or strap_ramp_deg");
-    if (a.strap_pin_d / 2 + a.pin_tip + a.pin_clear + a.roof + 0.8 > a.strap_kr) {
+    if (a.strap_pin_d / 2 + a.pin_tip + a.strap_pin_clear + a.roof + 0.8 > a.strap_kr) {
       errs.push('strap_kr is too small for the strap pin and its hole');
     }
     if (a.strap_t < a.strap_kr * 0.25 || a.strap_t > 2 * a.strap_kr) errs.push('strap_t must be from strap_kr/4 to 2 x strap_kr');
     // four latches: two on the front at 1/4 and 3/4 of the height, one on each end
-    const span = a.strap_w + 2 * (a.knuckle_gap + a.strap_lk);
+    const span = a.strap_w + 2 * (a.strap_gap + a.strap_lk);
     const ri = Math.max(a.corner_r - a.wall, 0.5);
     if (span + 2 * ri + 2 > Wi) {
       errs.push(`sealed cases need a book at least ${Math.ceil(span + 2 * ri + 2 - 2 * a.clear_xy)} mm wide for the end latches`);
@@ -602,18 +606,29 @@ class Case {
 
   // ---- hinge
   /** (x, z) section of one knuckle plus the web joining it to its wall.
-   *  Base webs sit below the seam, lid webs above it. */
-  knuckleProfile(owner) {
+   *  Base webs sit below the seam, lid webs above it. rib: the web runs all
+   *  the way to the floor (base) or the top panel (lid); see bookcase.py. */
+  knuckleProfile(owner, rib = false) {
     const a = this.a;
     const R = a.knuckle_r, ax = this.ax, Hh = this.Hh;
     const wall_x = -a.wall / 2;                    // web runs into the middle of the wall
-    const h = (wall_x - ax) + R * Math.sqrt(2);    // 45-degree tangent meets the wall here
+    let h = (wall_x - ax) + R * Math.sqrt(2);      // 45-degree tangent meets the wall here
+    if (rib) h = Math.max(h, Hh);
     const circle = CS.circle(R, SEG).translate([ax, 0]);
     const s = owner === 'base' ? -1 : 1;
     const seg = hullPoints([[wall_x, 0], [wall_x + 0.01, 0], [wall_x, s * h], [wall_x + 0.01, s * h]]);
     const web = CS.hull([circle, seg]);
     const half = CS.square([80, Hh]).translate([ax - 30, owner === 'base' ? -Hh : 0]);
     return circle.add(web.intersect(half));
+  }
+
+  /** Start of each hinge rib along a knuckle from ya to yb: one flush with
+   *  each end, more between so they're at most rib_spacing apart. */
+  ribSpots(ya, yb) {
+    const t = this.a.rib_t, L = yb - ya;
+    if (L <= 2 * t) return [ya];
+    const n = Math.max(2, Math.ceil((L - t) / this.a.rib_spacing) + 1);
+    return range(0, n).map(i => ya + i * (L - t) / (n - 1));
   }
 
   hinge(mode) {
@@ -628,6 +643,16 @@ class Case {
     const prof = {base: this.knuckleProfile('base'), lid: this.knuckleProfile('lid')};
     let base_k = union(range(0, k, 2).map(i => alongY(prof.base, ...segs[i])));
     let lid_k = union(range(1, k, 2).map(i => alongY(prof.lid, ...segs[i])));
+    if (a.rib_t > 0) {
+      const rib = {base: this.knuckleProfile('base', true), lid: this.knuckleProfile('lid', true)};
+      const ribs = {base: [], lid: []};
+      segs.forEach(([ya, yb], i) => {
+        const o = i % 2 === 0 ? 'base' : 'lid';
+        for (const y of this.ribSpots(ya, yb)) ribs[o].push(alongY(rib[o], y, y + a.rib_t));
+      });
+      base_k = union([base_k, ...ribs.base]);
+      lid_k = union([lid_k, ...ribs.lid]);
+    }
 
     if (mode === 'inplace') {
       // Solid pin, part of the base, through every knuckle; the lid hole is
@@ -791,9 +816,10 @@ class Case {
   strapSetup() {
     const a = this.a, Fw = this.Fw;
     const kr = a.strap_kr, st = a.strap_t;
-    // hinge axis: the knuckle clears the lid wall and the strap plate clears
-    // both flanges by 0.4 mm; the knuckle's top is flush with the lid's top
-    this.uH = Math.max(kr + 0.4, Fw + 0.4 + st - kr);
+    // hinge axis: the knuckle clears the lid wall by strap_wall_gap and the
+    // strap plate clears both flanges by at least 0.4 mm; the knuckle's top
+    // is flush with the lid's top
+    this.uH = Math.max(kr + a.strap_wall_gap, Fw + 0.4 + st - kr);
     this.zH = this.Hh - kr;
     this.u_plate = this.uH + kr - st;                 // strap plate's inner face
     this.z_ceil = -a.flange_h;                        // underside of the base flange (world z)
@@ -816,7 +842,7 @@ class Case {
     const a = this.a;
     const kr = a.strap_kr, sw = a.strap_w / 2, uH = this.uH, zH = this.zH;
     const rp = a.strap_pin_d / 2;
-    const rh = rp + a.pin_tip + a.pin_clear;
+    const rh = rp + a.pin_tip + a.strap_pin_clear;
     const knuckle = teardrop(kr, +1).rotate(-90).intersect(CS.square([2 * kr, 4 * kr]).translate([-kr, -2 * kr]));
     let strap = alongY(knuckle.translate([uH, zH]), -sw, sw);
     strap = strap.add(box(this.u_plate, -sw, this.z_bot, uH + kr, sw, zH));
@@ -827,18 +853,38 @@ class Case {
                         [this.u_tip, zt - s]]]);
     strap = strap.add(alongY(hook, -sw, sw));
     const hole = teardrop(rh, +1, rh + a.roof).rotate(90).translate([uH, zH]);
-    return strap.subtract(alongY(hole, -sw - 1, sw + 1));
+    strap = strap.subtract(alongY(hole, -sw - 1, sw + 1));
+    // 45-degree bevel on the long edges of the face that lies on the bed
+    const c = a.bed_chamfer, uo = uH + kr;
+    if (c > 0) {
+      for (const sg of [1, -1]) {
+        const tri = hullPoints([[uo - c - 1, sg * (sw + 1)], [uo + 1, sg * (sw + 1)], [uo + 1, sg * (sw - c - 1)]]);
+        strap = strap.subtract(slab(tri, this.z_bot - 1, this.Hh + 1));
+      }
+    }
+    return strap;
   }
 
-  /** Lid knuckles either side of the strap, and the pin (part of the lid). */
+  /** Lid knuckles either side of the strap, and the pin (part of the lid).
+   *  Each knuckle's web runs down the lid wall to the flange; its edges on
+   *  the bed are bevelled beside the strap. */
   strapKnucklesLocal() {
     const a = this.a, w = this.a.wall;
-    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.knuckle_gap, lk = a.strap_lk;
+    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.strap_gap, lk = a.strap_lk;
     const uH = this.uH, zH = this.zH, Hh = this.Hh;
     const td = teardrop(kr, +1).translate([uH, zH]);
-    const seg = CS.square([0.01, Hh - (zH - kr)]).translate([-w / 2, zH - kr]);
+    const z0 = Math.min(zH - kr, a.flange_h_lid);
+    const seg = CS.square([0.01, Hh - z0]).translate([-w / 2, z0]);
     const prof = CS.hull([td, seg]).intersect(CS.square([40, 40]).translate([-20, Hh - 40]));
-    const ks = union([alongY(prof, sw + g, sw + g + lk), alongY(prof, -sw - g - lk, -sw - g)]);
+    let ks = union([alongY(prof, sw + g, sw + g + lk), alongY(prof, -sw - g - lk, -sw - g)]);
+    const c = a.bed_chamfer;
+    if (c > 0) {
+      for (const sg of [1, -1]) {
+        const tri = hullPoints([[sg * (sw + g - 1), Hh - c - 1], [sg * (sw + g - 1), Hh + 1],
+                                [sg * (sw + g + c + 1), Hh + 1]]);
+        ks = ks.subtract(alongX(tri, 0, uH + kr + 1));
+      }
+    }
     const rp = a.strap_pin_d / 2;
     const pin = alongY(teardrop(rp, +1, rp + a.pin_tip).translate([uH, zH]), -sw - g - lk / 2, sw + g + lk / 2);
     return ks.add(pin);
@@ -847,7 +893,7 @@ class Case {
   /** Room in the lid's flange chamfer for the strap's knuckle to turn. */
   strapLidCutLocal() {
     const a = this.a;
-    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.knuckle_gap;
+    const kr = a.strap_kr, sw = a.strap_w / 2, g = a.strap_gap;
     const cyl = alongY(CS.circle(kr + g, SEG).translate([this.uH, this.zH]), -sw - g, sw + g);
     return cyl.intersect(box(0, -sw - 2, -1, this.uH + kr + 2, sw + 2, this.Hh + 2));
   }
