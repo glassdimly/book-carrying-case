@@ -37,15 +37,16 @@ export function inchesToMm(x) {
   return x * 25.4;
 }
 
-// Common printer beds (usable print area, mm), as in bookcase.py.
+// Common printers: usable bed width x depth and build height, mm, as in
+// bookcase.py (which gives the sources).
 export const BEDS = [
-  [180, 180, 'Bambu A1 mini'],
-  [220, 220, 'Ender 3'],
-  [250, 210, 'Prusa MK4S'],
-  [256, 256, 'Bambu A1, P1S, X1'],
-  [300, 300, ''],
-  [350, 350, ''],
-  [420, 420, 'Neptune 3 Max'],
+  [180, 180, 180, 'Bambu A1 mini'],
+  [220, 220, 250, 'Ender 3'],
+  [250, 210, 220, 'Prusa MK4S'],
+  [256, 256, 256, 'Bambu A1, P1S, X1'],
+  [300, 300, 300, ''],
+  [350, 350, 350, ''],
+  [420, 420, 500, 'Neptune 3 Max'],
 ];
 export const BED_MARGIN = 2.0;      // kept clear each side for the skirt and bed clips
 
@@ -152,7 +153,10 @@ export const LIMITS = Object.freeze({
   strap_tab: [2.0, 15.0], strap_detent: [0.1, 1.0], strap_catch: [0.2, 2.0], strap_ramp_deg: [10, 60], strap_gap: [0.2, 2.0], strap_wall_gap: [0.2, 2.0],
   strap_pin_clear: [0.1, 1.2], bed_chamfer: [0, 1.5],
 });
-export const MAX_STACK = 400;     // mm of books in the biggest case
+// mm of books in the biggest case: each half holds half the stack, and no
+// printer validate() takes is taller than 1000 mm; the printer itself is
+// the real limit (plan() and fits_your_bed check every part against it)
+export const MAX_STACK = 2000;
 export const MAX_COUNTS = 10;     // entries in counts
 export const MAX_BOOKS = 30;      // books in one case (little books stack low)
 
@@ -186,8 +190,8 @@ export function validate(a) {
     if (new Set(a.counts).size !== a.counts.length) errs.push('counts must not repeat');
   }
   if (a.bed !== null && a.bed !== undefined) {
-    if (!Array.isArray(a.bed) || a.bed.length !== 2 || a.bed.some(v => typeof v !== 'number' || !(v >= 50 && v <= 1000))) {
-      errs.push('bed must be [width, depth], each 50 to 1000 mm');
+    if (!Array.isArray(a.bed) || ![2, 3].includes(a.bed.length) || a.bed.some(v => typeof v !== 'number' || !(v >= 50 && v <= 1000))) {
+      errs.push('bed must be [width, depth] or [width, depth, height], each 50 to 1000 mm');
     }
   }
   if (errs.length) return errs;     // the relations below need sane numbers
@@ -1294,7 +1298,7 @@ function withSizedParts(c, base, lid, mode, f) {
 /** The case's rim-sized parts all fit the bed (the pin and the twist-on
  *  straps are far smaller). */
 function caseFits(c, base, lid, mode, bed) {
-  return withSizedParts(c, base, lid, mode, (ms) => ms.every(m => fitsBed(m, bed[0], bed[1])));
+  return withSizedParts(c, base, lid, mode, (ms) => ms.every(m => fitsBed(m, bed[0], bed[1], bed[2])));
 }
 
 /** How much narrower the rim must be, at least, for the parts to fit the bed:
@@ -1403,9 +1407,14 @@ function meshToStl(mesh, header = 'bookcase.mjs') {
   };
 }
 
-/** True if the part's footprint fits a bw x bd bed at some rotation about z
- *  (whole degrees), with `margin` clear on every side. */
-function fitsBed(m, bw, bd, margin = BED_MARGIN) {
+/** True if the part fits a bw x bd bed at some rotation about z (whole
+ *  degrees), with `margin` clear on every side, and, given a build height
+ *  bh, is no taller than that as it lies on the bed. */
+function fitsBed(m, bw, bd, bh = undefined, margin = BED_MARGIN) {
+  if (bh !== undefined && bh !== null) {
+    const bb = m.boundingBox();
+    if (bb.max[2] - bb.min[2] > bh) return false;
+  }
   return scope(() => {
     const hull = m.project().hull();
     for (let deg = 0; deg < 180; deg++) {
@@ -1416,19 +1425,37 @@ function fitsBed(m, bw, bd, margin = BED_MARGIN) {
   });
 }
 
-/** The smallest bed in BEDS (by area) the part fits, or null. */
+/** The smallest printer in BEDS (by bed area) the part fits, or null. */
 function smallestBed(m) {
   const beds = BEDS.slice().sort((p, q) => p[0] * p[1] - q[0] * q[1]);
-  for (const [bw, bd, who] of beds) {
-    if (fitsBed(m, bw, bd)) return [bw, bd, who];
+  for (const [bw, bd, bh, who] of beds) {
+    if (fitsBed(m, bw, bd, bh)) return [bw, bd, bh, who];
   }
   return null;
 }
 
-function bedText(bed) {
-  if (bed === null) return 'fits none of the listed beds (over 420 x 420)';
-  const [bw, bd, who] = bed;
-  return `fits a ${bw} x ${bd} bed or bigger` + (who ? ` (${who})` : '');
+/** The smallest printer the part needs, [width, depth, height] in whole mm,
+ *  width the longer: its smallest footprint at any rotation about z (whole
+ *  degrees), plus `margin` each side, and its height. */
+function needBed(m, margin = BED_MARGIN) {
+  return scope(() => {
+    const hull = m.project().hull();
+    let best = null;
+    for (let deg = 0; deg < 180; deg++) {
+      const b = scope(() => hull.rotate(deg).bounds());
+      const w = b.max[0] - b.min[0], d = b.max[1] - b.min[1];
+      if (best === null || w * d < best[0] * best[1] - 1e-9) best = [w, d];
+    }
+    const bb = m.boundingBox();
+    const [w, d] = best.map(v => Math.ceil(v + 2 * margin - 1e-6));
+    return [Math.max(w, d), Math.min(w, d), Math.ceil(bb.max[2] - bb.min[2] - 1e-6)];
+  });
+}
+
+function bedText(bed, need) {
+  if (bed === null) return `needs a ${need[0]} x ${need[1]} x ${need[2]} printer, bigger than any listed`;
+  const [bw, bd, bh, who] = bed;
+  return `fits a ${bw} x ${bd} x ${bh} printer or bigger` + (who ? ` (${who})` : '');
 }
 
 /** Geometry checks: parts separate, lid swings 0..180 without hitting the
@@ -1609,7 +1636,8 @@ function checkStraps(c, base, lid, problems) {
  * @param {boolean} [opts.check=true]           run the swing / fit / latch checks (the slow part)
  * @param {(p: {done: number, total: number, stage: string, books: ?number, mode: ?string}) => void} [opts.onProgress]
  * @returns {{files: Array<{name: string, mode: string, variant: string, books: ?number, part: string,
- *            size: number[], bed: ?{w: number, d: number, printer: string}, fits_your_bed: ?boolean,
+ *            size: number[], bed: ?{w: number, d: number, h: number, printer: string},
+ *            need: number[] (the [w, d, h] printer it needs), fits_your_bed: ?boolean,
  *            material: string, grams_solid: number, stats: Object, stl: Uint8Array}>,
  *            problems: string[], log: string[], failed: boolean}}
  */
@@ -1644,10 +1672,10 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
       const rec = {
         name: fname, variant: v, mode, books: n, part,
         size: ext.map(e => pyRound(e, 1)),
-        bed: bed && {w: bed[0], d: bed[1], printer: bed[2]},
+        bed: bed && {w: bed[0], d: bed[1], h: bed[2], printer: bed[3]}, need: needBed(mb),
         material: part === 'gasket-tpu' ? 'TPU' : a.material.toUpperCase(),
         grams_solid: pyRound(stats.volume / 1000 * (part === 'gasket-tpu' ? 1.21 : a.density)),
-        fits_your_bed: a.bed ? fitsBed(mb, a.bed[0], a.bed[1]) : null,
+        fits_your_bed: a.bed ? fitsBed(mb, a.bed[0], a.bed[1], a.bed[2]) : null,
         stats, stl,
       };
       rec._bed = bed;
@@ -1712,10 +1740,10 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
           }
           for (const r of out.filter(Boolean)) {
             log(`    -> ${r.name}  ${fmtF(r.size[0], 0)} x ${fmtF(r.size[1], 0)} x ${fmtF(r.size[2], 0)} mm, `
-                + `~${r.grams_solid} g ${r.material}; ${bedText(r._bed)}`);
+                + `~${r.grams_solid} g ${r.material}; ${bedText(r._bed, r.need)}`);
             if (r.fits_your_bed === false) {
               const hint = mode === 'inplace' ? ' (use --mode pinned: base and lid print separately)' : '';
-              log(`    NOTE: ${r.name} does not fit your ${fmtG(a.bed[0])} x ${fmtG(a.bed[1])} bed${hint}`);
+              log(`    NOTE: ${r.name} does not fit your ${a.bed.map(fmtG).join(' x ')} printer${hint}`);
             }
           }
           if (c.n_straps === 3) log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone");
@@ -1777,8 +1805,9 @@ function printedParts(c, base, lid, mode) {
  * bigger than regular ones, and a sealed case's rim can narrow further with
  * them). Returns {plain: {pinned, inplace}, sealed: {...}, twist: {...}}
  * (twist: sealed with twist-on straps), each {fits: ?boolean (null without
- * params.bed), bed: smallest listed bed for its biggest part or null, size:
- * [w, d] of its biggest part (mm), straps: 4, 3 or 0, rim: mm (sealed; under
+ * params.bed), bed: smallest listed printer for its biggest part or null,
+ * need: [w, d, h] printer that part needs (mm), size: [w, d, h] of that
+ * part (mm), straps: 4, 3 or 0, rim: mm (sealed; under
  * 6 when narrowed to fit the bed), regular: whether it fits with regular
  * walls too (null without params.bed; false when only light walls let a
  * sealed rim narrow that far)}.
@@ -1804,19 +1833,19 @@ export function plan(wasm, params, {onProgress = null} = {}) {
             const [cr, br, lr] = makeCase(ar, n, mode);
             regular = caseFits(cr, br, lr, mode, ar.bed);
           }
-          let fits = a.bed ? true : null, worst = null, size = [0, 0];
+          let fits = a.bed ? true : null, worst = null, size = [0, 0, 0];
           for (const {m} of printedParts(c, base, lid, mode)) {
             const b = m.boundingBox();
-            const sz = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
-            const bed = smallestBed(m);
-            const area = bed ? bed[0] * bed[1] : Infinity;
-            const worstArea = worst === null ? -1 : (worst.bed ? worst.bed[0] * worst.bed[1] : Infinity);
-            if (area > worstArea) { worst = {bed}; size = sz; }
-            if (a.bed && !fitsBed(m, a.bed[0], a.bed[1])) fits = false;
+            const sz = [0, 1, 2].map(j => b.max[j] - b.min[j]);
+            const bed = smallestBed(m), need = needBed(m);
+            // the biggest part: on the biggest listed printer, or past them all, the biggest need
+            const rank = (w) => w.bed ? w.bed[0] * w.bed[1] : 1e12 + w.need[0] * w.need[1] * w.need[2];
+            if (worst === null || rank({bed, need}) > rank(worst)) { worst = {bed, need}; size = sz; }
+            if (a.bed && !fitsBed(m, a.bed[0], a.bed[1], a.bed[2])) fits = false;
           }
           const bed = worst.bed;
           out[key][mode] = {
-            fits, bed: bed && {w: bed[0], d: bed[1], printer: bed[2]}, size: size.map(v => pyRound(v, 0)),
+            fits, bed: bed && {w: bed[0], d: bed[1], h: bed[2], printer: bed[3]}, need: worst.need, size: size.map(v => pyRound(v, 0)),
             straps: c.n_straps, rim: c.sealed ? pyRound(c.back, 1) : 0, regular,
           };
         }, true);

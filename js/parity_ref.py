@@ -54,7 +54,7 @@ def main():
             bed = r["bed"]
             files.append(dict(name=r["name"], mode=r["mode"], variant=r["variant"], books=r["books"],
                               part=r["part"], size=r["size"],
-                              bed=bed and dict(w=bed[0], d=bed[1], printer=bed[2]),
+                              bed=bed and dict(w=bed[0], d=bed[1], h=bed[2], printer=bed[3]), need=r["need"],
                               material=r["material"], grams_solid=r["grams_solid"],
                               fits_your_bed=r["fits_your_bed"], stats=st))
         problems = [ln.split("PROBLEM: ", 1)[1] for ln in lines if "PROBLEM: " in ln]

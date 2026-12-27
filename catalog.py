@@ -6,7 +6,7 @@ light) and both ways of printing, and lays the files out by printer size:
 
   <out>/
     START-HERE.md                   which file to print, and what each one needs
-    manifest.json                   every file's size, bed and weight (for the website)
+    manifest.json                   every file's size, smallest printer and weight (for the website)
     <name>-fit-gauge.stl            print first: drop a book in to check the fit
     <name>-fit-bands.stl            print first: slide a book through both rings
     two-piece-standard-bed/         base and lid print separately, plus a printed hinge pin
@@ -60,11 +60,13 @@ PART_NOTES = {
 }
 
 
-def bed_cell(bed):
+def bed_cell(bed, need=None):
+    """A printer as width x depth x height, or the size a part needs when no
+    listed printer fits it."""
     if bed is None:
-        return "over 420 x 420"
-    bw, bd, who = bed
-    return f"{bw} x {bd}" + (f" ({who})" if who else "")
+        return f"{need[0]} x {need[1]} x {need[2]} (bigger than any listed)" if need else "bigger than any listed"
+    bw, bd, bh, who = bed
+    return f"{bw} x {bd} x {bh}" + (f" ({who})" if who else "")
 
 
 def start_here(name, book, records, coupon):
@@ -87,13 +89,13 @@ def start_here(name, book, records, coupon):
         L += [f"Cases for 1 to 5 copies of a {W:.1f} x {H:.1f} x {T:.2f} mm book. The books lie flat",
               "in a stack; the hinge runs along one long side.", ""]
     L += ["## Which file do I print?", "",
-          "1. **How big is your printer's bed?**",
+          "1. **How big is your printer?** (bed width x depth x build height, mm)",
           "   - Most printers: `two-piece-standard-bed/`. The base and lid print separately and a",
-          "     printed pin joins them." + (f" Plain cases need a {bed_cell(plain_bed)} bed or bigger,"
+          "     printed pin joins them." + (f" Plain cases need a {bed_cell(plain_bed)} printer or bigger,"
           f" sealed ones {bed_cell(sealed_bed)} or bigger." if plain_bed and sealed_bed else ""),
           "   - About 300 x 300 mm or bigger: `print-in-place-big-bed/` is one print that comes off",
           "     the bed already hinged. Nothing to assemble.",
-          "   - Each file's smallest bed is in the tables below. Bambu A1/P1S/X1 beds are 256 x 256.",
+          "   - Each file's smallest printer is in the tables below. Bambu A1/P1S/X1 are 256 x 256 x 256.",
           "2. **Plain or sealed?** Plain has three snap latches, on the front and both ends: quick,",
           "   light, keeps dust out. Press each tab outward to open. Sealed has a",
           "   gasket and four latch straps, printed with the lid, that click shut and won't shake",
@@ -119,7 +121,7 @@ def start_here(name, book, records, coupon):
             if not rs:
                 continue
             L += [f"### `{folder}/{style}/`: {desc}", "",
-                  "| File | What | Size (mm) | Smallest bed | Weight |",
+                  "| File | What | Size (mm) | Smallest printer | Weight |",
                   "|---|---|---|---|---|"]
             for r in rs:
                 what = PART_NOTES[r["part"]]
@@ -127,7 +129,7 @@ def start_here(name, book, records, coupon):
                     what = f"{r['books']} book{'s' if r['books'] > 1 else ''}: {what}"
                 sx, sy, sz = r["size"]
                 L.append(f"| `{r['name']}` | {what} | {sx:.0f} x {sy:.0f} x {sz:.0f} | "
-                         f"{bed_cell(r['bed'])} | {r['grams_solid']} g {r['material']} |")
+                         f"{bed_cell(r['bed'], r['need'])} | {r['grams_solid']} g {r['material']} |")
             L.append("")
     L += ["Made with `catalog.py` and `bookcase.py` (see the README beside them). Rebuild",
           "rather than edit: the files here are overwritten on every run.", ""]
@@ -168,7 +170,7 @@ def main():
         f.write(start_here(args.name, book, records, a.coupon))
     for r in records:
         r["file"] = os.path.relpath(r["file"], out)
-        r["bed"] = r["bed"] and {"w": r["bed"][0], "d": r["bed"][1], "printer": r["bed"][2]}
+        r["bed"] = r["bed"] and {"w": r["bed"][0], "d": r["bed"][1], "h": r["bed"][2], "printer": r["bed"][3]}
         r.pop("fits_your_bed", None)
     with open(os.path.join(out, "manifest.json"), "w") as f:
         json.dump({"name": args.name, "book_mm": [round(v, 2) for v in book],

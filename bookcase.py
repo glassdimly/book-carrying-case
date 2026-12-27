@@ -847,24 +847,31 @@ def to_bed(m):
     return m.translate((-lo[0], -lo[1], -lo[2]))
 
 
-# Common printer beds (usable print area, mm). Sources: Bambu A1 mini 180 x 180
-# (bambulab.com/a1-mini/tech-specs), Creality Ender-3 220 x 220, Prusa MK4S
-# 250 x 210, Bambu A1 256 x 256 (A1 spec sheet); Elegoo Neptune 3 Max 420 x 420.
+# Common printers: usable bed width x depth and build height, mm. From the
+# makers' spec sheets: Bambu A1 mini 180 x 180 x 180; Creality Ender-3
+# 220 x 220 x 250; Prusa MK4S 250 x 210 x 220; Bambu A1, P1S and X1 256 x 256
+# x 256; Elegoo Neptune 3 Max 420 x 420 x 500. The two unnamed sizes are
+# generic, as tall as they are wide.
 BEDS = [
-    (180, 180, "Bambu A1 mini"),
-    (220, 220, "Ender 3"),
-    (250, 210, "Prusa MK4S"),
-    (256, 256, "Bambu A1, P1S, X1"),
-    (300, 300, ""),
-    (350, 350, ""),
-    (420, 420, "Neptune 3 Max"),
+    (180, 180, 180, "Bambu A1 mini"),
+    (220, 220, 250, "Ender 3"),
+    (250, 210, 220, "Prusa MK4S"),
+    (256, 256, 256, "Bambu A1, P1S, X1"),
+    (300, 300, 300, ""),
+    (350, 350, 350, ""),
+    (420, 420, 500, "Neptune 3 Max"),
 ]
 BED_MARGIN = 2.0      # kept clear each side for the skirt and bed clips
 
 
-def fits_bed(m, bw, bd, margin=BED_MARGIN):
-    """True if the part's footprint fits a bw x bd bed at some rotation about
-    z (whole degrees), with `margin` clear on every side."""
+def fits_bed(m, bw, bd, bh=None, margin=BED_MARGIN):
+    """True if the part fits a bw x bd bed at some rotation about z (whole
+    degrees), with `margin` clear on every side, and, given a build height
+    bh, is no taller than that as it lies on the bed."""
+    if bh is not None:
+        bb = m.bounding_box()
+        if bb[5] - bb[2] > bh:
+            return False
     hull = m.project().hull()
     for deg in range(0, 180):
         x0, y0, x1, y1 = hull.rotate(deg).bounds()
@@ -874,18 +881,34 @@ def fits_bed(m, bw, bd, margin=BED_MARGIN):
 
 
 def smallest_bed(m):
-    """The smallest bed in BEDS (by area) the part fits, or None."""
-    for bw, bd, who in sorted(BEDS, key=lambda b: b[0] * b[1]):
-        if fits_bed(m, bw, bd):
-            return bw, bd, who
+    """The smallest printer in BEDS (by bed area) the part fits, or None."""
+    for bw, bd, bh, who in sorted(BEDS, key=lambda b: b[0] * b[1]):
+        if fits_bed(m, bw, bd, bh):
+            return bw, bd, bh, who
     return None
 
 
-def bed_text(bed):
+def need_bed(m, margin=BED_MARGIN):
+    """The smallest printer the part needs, (width, depth, height) in whole
+    mm, width the longer: its smallest footprint at any rotation about z
+    (whole degrees), plus `margin` each side, and its height."""
+    hull = m.project().hull()
+    best = None
+    for deg in range(0, 180):
+        x0, y0, x1, y1 = hull.rotate(deg).bounds()
+        w, d = x1 - x0, y1 - y0
+        if best is None or w * d < best[0] * best[1] - 1e-9:
+            best = (w, d)
+    bb = m.bounding_box()
+    w, d = (math.ceil(v + 2 * margin - 1e-6) for v in best)
+    return max(w, d), min(w, d), math.ceil(bb[5] - bb[2] - 1e-6)
+
+
+def bed_text(bed, need):
     if bed is None:
-        return "fits none of the listed beds (over 420 x 420)"
-    bw, bd, who = bed
-    return f"fits a {bw} x {bd} bed or bigger" + (f" ({who})" if who else "")
+        return f"needs a {need[0]} x {need[1]} x {need[2]} printer, bigger than any listed"
+    bw, bd, bh, who = bed
+    return f"fits a {bw} x {bd} x {bh} printer or bigger" + (f" ({who})" if who else "")
 
 
 def check(case, base, lid, mode, log):
@@ -1044,9 +1067,10 @@ def parse_args(argv=None):
                    help="thinner shell, same outside size and same hinges and latches: 1.2 mm panels, "
                         "1.2 mm sealed walls (1.6 unsealed); files get '-light' in their names")
     p.add_argument("--bed", type=lambda v: tuple(float(x) for x in v.lower().split("x")), default=None,
-                   metavar="WxD", help="your printer's bed, e.g. 220x220: notes any file that won't fit it")
+                   metavar="WxD[xH]", help="your printer's bed and, optionally, build height, e.g. 220x220x250: "
+                                           "notes any file that won't fit it")
     p.add_argument("--carry", action="store_true",
-                   help="add two strap loops on the hinge side, toward the middle and braced into the hinge, for a shoulder strap; "
+                   help="add two strap loops on the hinge side, toward the middle, right under the hinge and braced into it, for a shoulder strap; "
                         "files get '-carry' in their names")
     p.add_argument("--material", choices=["petg", "pla"], default="petg",
                    help="sets the weight estimate and the default printed-hinge gap (PETG sticks to itself more)")
@@ -1138,8 +1162,8 @@ def parse_args(argv=None):
                    help="45-degree bevel on the bed-side edges either side of each strap gap, "
                         "so the squashed first layer can't weld a strap shut (0: none)")
     a = p.parse_args(argv)
-    if a.bed is not None and len(a.bed) != 2:
-        p.error("--bed takes width x depth, e.g. 220x220")
+    if a.bed is not None and len(a.bed) not in (2, 3):
+        p.error("--bed takes width x depth, or width x depth x height, e.g. 220x220x250")
     k = 25.4 if a.units == "in" else 1.0
     a.book_w, a.book_h, a.book_t = a.width * k, a.height * k, a.thickness * k
     if a.wall is None:
@@ -1284,7 +1308,7 @@ def generate(a, out_for, log=print):
         written.add(path)
         bed = smallest_bed(m)
         rec = dict(file=path, name=fname, variant=var, mode=mode, books=n, part=part,
-                   size=[round(float(e), 1) for e in t.extents], bed=bed,
+                   size=[round(float(e), 1) for e in t.extents], bed=bed, need=list(need_bed(m)),
                    material="TPU" if part == "gasket-tpu" else a.material.upper(),
                    grams_solid=round(t.volume / 1000 * (1.21 if part == "gasket-tpu" else a.density)),
                    fits_your_bed=None if not a.bed else fits_bed(m, *a.bed))
@@ -1330,10 +1354,10 @@ def generate(a, out_for, log=print):
                                already_on_bed=True))
             for r in filter(None, out):
                 log(f"    -> {r['name']}  {r['size'][0]:.0f} x {r['size'][1]:.0f} x {r['size'][2]:.0f} mm, "
-                    f"~{r['grams_solid']} g {r['material']}; {bed_text(r['bed'])}")
+                    f"~{r['grams_solid']} g {r['material']}; {bed_text(r['bed'], r['need'])}")
                 if r["fits_your_bed"] is False:
                     hint = " (use --mode pinned: base and lid print separately)" if mode == "inplace" else ""
-                    log(f"    NOTE: {r['name']} does not fit your {a.bed[0]:g} x {a.bed[1]:g} bed{hint}")
+                    log(f"    NOTE: {r['name']} does not fit your {' x '.join(f'{v:g}' for v in a.bed)} printer{hint}")
             if case.n_straps == 3:
                 log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone")
             if narrow:

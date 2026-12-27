@@ -245,8 +245,8 @@ loops and a hinge; `--carry-w` makes the slot shorter for narrower straps.
 
 File names get `-carry` (e.g. `thinspace-2book-plain-carry-base.stl`).
 Options: `--carry-w` (slot length, 26), `--carry-slot` (slot width, 5),
-`--carry-bar` (bar width, 5), `--carry-t` (thickness, 6, kept 1 mm under the
-knuckles), `--carry-post` (solid length either end of the slot, 5).
+`--carry-bar` (bar width, 5), `--carry-t` (bar thickness, 6, kept 1 mm above
+the floor), `--carry-post` (solid length either end of the slot, 5).
 
 Untested in print so far: hang a full case and give it a firm tug before you
 trust it on your shoulder.
@@ -273,9 +273,13 @@ python3 -m venv ~/.venvs/cad && ~/.venvs/cad/bin/pip install manifold3d trimesh 
 the fit gauge and guide inside.
 
 The run lists the inside and outside size of each case, and for every file
-its size, weight if printed solid, and the smallest common printer bed it
-fits (turned to any angle, 2 mm clear each side). `--bed 220x220` adds a note
-for any file that won't fit your bed. It also checks each design: the lid
+its size, weight if printed solid, and the smallest common printer it fits:
+the bed, with the part turned to any angle and 2 mm clear each side, and the
+build height, for the part as it lies on the bed. When no listed printer is
+big enough it says the width x depth x height the part needs.
+`--bed 220x220x250` (bed width x depth x build height; the height is
+optional) adds a note for any file that won't fit your printer. There is no
+fixed cap on how tall a stack of books can be: your printer is the limit. It also checks each design: the lid
 swings from closed to flat open without touching the base, the in-place
 print comes out as separate bodies, and the books fit. It exits with status
 1 if any check fails.

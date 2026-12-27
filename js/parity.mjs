@@ -58,6 +58,9 @@ SETS.push({id: 'thinspace-sealed-light-ender', args: [...THIN, '--counts', '1', 
   '--bed', '220x220']});
 SETS.push({id: 'thinspace-sealed-twist-light-ender', args: [...THIN, '--counts', '1,5', '--mode', 'pinned', '--sealed', '--twist',
   '--light', '--gasket', 'tpu', '--bed', '220x220']});
+// a printer too short for the tall case: build height rules out the 8-book halves
+SETS.push({id: 'thinspace-plain-short-printer', args: [...THIN, '--counts', '2,8', '--mode', 'pinned', '--light',
+  '--bed', '300x300x100']});
 SETS.push({id: 'odd-sealed-twist-light-carry', args: ['--width', '90', '--height', '140', '--thickness', '18', '--counts', '2',
   '--mode', 'both', '--sealed', '--twist', '--light', '--carry', '--name', 'odd-t']});
 // strap loops: Thinspace plain and sealed, both modes
@@ -177,6 +180,7 @@ async function main() {
         if (!same(jf[k], pf[k])) fails.push(`${jf.name}: ${k} js ${JSON.stringify(jf[k])} py ${JSON.stringify(pf[k])}`);
       }
       if (!same(jf.bed, pf.bed)) fails.push(`${jf.name}: bed js ${JSON.stringify(jf.bed)} py ${JSON.stringify(pf.bed)}`);
+      if (!same(jf.need, pf.need)) fails.push(`${jf.name}: need js ${JSON.stringify(jf.need)} py ${JSON.stringify(pf.need)}`);
       const a = jf.stats, b = pf.stats;
       worstVol = Math.max(worstVol, rel(a.volume, b.volume));
       worstArea = Math.max(worstArea, rel(a.area, b.area));
