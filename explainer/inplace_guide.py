@@ -94,7 +94,7 @@ ax = fig.add_subplot(gs[0, :2])
 draw3d(ax, pl, (0.35, -0.75, 1.1), "1. How it prints: one piece, open flat")
 ax.text(0.02, 0.0, "Lid (orange) and base (blue) lie side by side, joined by the main hinge.\n"
         "The four latch straps (green) are hinged to the lid and lie folded out flat on the bed,\n"
-        "hooks pointing up. No supports, nothing to assemble, no screws.",
+        "hooks pointing up. Supports from the build plate only, nothing to assemble, no screws.",
         transform=ax.transAxes, fontsize=10.5, va="top")
 
 # --- 2. closed

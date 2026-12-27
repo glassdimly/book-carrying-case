@@ -3,7 +3,8 @@
 
 Each case is a box with a hinge on one long side and latches on the others.
 The books lie flat inside. The case splits at half its height, and each half
-prints on its back (outer face on the bed) with no supports.
+prints on its back (outer face on the bed), with supports touching the
+build plate only.
 
 Hinge styles (--mode):
   inplace  one STL: base and lid side by side, already hinged, printed open.

@@ -98,8 +98,8 @@ def start_here(name, book, records, coupon):
         L += [f"Print `{name}-fit-gauge.stl` and `{name}-fit-bands.stl` first (a few grams): if a book",
               "drops into the frame and slides through both rings, it fits every case here. Then print",
               "the matching test piece from `../test-pieces/`.", ""]
-    L += ["Slicer settings: PETG, 0.2 mm layers, 100% infill, no supports (every overhang is",
-          "45 degrees or less). Print every part solid. Weights below are for the solid parts.", ""]
+    L += ["Slicer settings: PETG, 0.2 mm layers, 100% infill, supports touching the build plate",
+          "only. Print every part solid. Weights below are for the solid parts.", ""]
     for mode, (folder, wtitle) in WAYS.items():
         L += [f"## {wtitle} (`{folder}/`)", ""]
         for style, _, desc in STYLES:

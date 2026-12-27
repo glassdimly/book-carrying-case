@@ -62,8 +62,8 @@ for each count you ask for.
   end wall's rounded corners gets the front tab only.
   `--sealed` swaps them for a gasket and four locking latches (see below).
 - The case splits at half its height, so base and lid are the same height.
-  Each half prints on its back, outer face on the bed. **No supports are
-  needed**: every overhang is 45 degrees or less.
+  Each half prints on its back, outer face on the bed. **Turn on supports,
+  touching the build plate only** (no supports on the part itself).
 - Unsealed cases have a lap lip at the seam (front and both ends) that lines
   the lid up and keeps dust out.
 
@@ -343,8 +343,8 @@ Run `--help` for every option.
    section, across its width and along its height. Slide the book through
    each: they check its thickness as well.
 
-Slicer settings: 0.2 mm layers, 100% infill, no supports. Print every part
-solid: the hinge knuckles, latches, straps and rim take the load, and sparse
+Slicer settings: 0.2 mm layers, 100% infill, supports touching the build
+plate only. Print every part solid: the hinge knuckles, latches, straps and rim take the load, and sparse
 infill under them is a weak point. Weights here are for PETG, the default
 `--material`; `--material pla` uses PLA's density and a 0.35 mm hinge gap instead of 0.45. PETG is tougher
 and kinder to the latches, and takes more heat (it softens near 80 °C, PLA
