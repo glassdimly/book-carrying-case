@@ -154,6 +154,7 @@ export const LIMITS = Object.freeze({
 });
 export const MAX_STACK = 400;     // mm of books in the biggest case
 export const MAX_COUNTS = 10;     // entries in counts
+export const MAX_BOOKS = 30;      // books in one case (little books stack low)
 
 /**
  * Human-readable errors for out-of-range or inconsistent input; [] if the
@@ -181,7 +182,7 @@ export function validate(a) {
   if (!Array.isArray(a.counts) || a.counts.length < 1 || a.counts.length > MAX_COUNTS) {
     errs.push(`counts must list 1 to ${MAX_COUNTS} book counts`);
   } else {
-    if (a.counts.some(n => !Number.isInteger(n) || n < 1 || n > 10)) errs.push('each count must be a whole number from 1 to 10');
+    if (a.counts.some(n => !Number.isInteger(n) || n < 1 || n > MAX_BOOKS)) errs.push(`each count must be a whole number from 1 to ${MAX_BOOKS}`);
     if (new Set(a.counts).size !== a.counts.length) errs.push('counts must not repeat');
   }
   if (a.bed !== null && a.bed !== undefined) {

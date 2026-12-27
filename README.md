@@ -1,6 +1,6 @@
 # Book carrying case
 
-3D-printable clamshell cases for one to five copies of any book, made to
+3D-printable clamshell cases for 1 to 30 copies of any book, made to
 measure: plain, or sealed with a gasket and latch straps; two pieces or one
 piece printed in place. This repo holds the generators, not the STL files:
 every file is made from your book's size and your printer's bed.
