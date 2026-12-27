@@ -71,7 +71,7 @@ const OPTION_DEFAULTS = Object.freeze({
   // shell
   wall: null, floor: null, corner_r: 3.0, lip_h: 2.0, lip_clear: 0.25,
   // hinge
-  knuckle_r: 5.5, knuckle_gap: 0.5, hinge_inset: 3.0, rib_t: 2.4, rib_spacing: 20.0, pin_d: 5.0, pin_tip: 0.25,
+  knuckle_r: 5.5, knuckle_gap: 0.5, hinge_inset: 3.0, rib_t: 2.4, rib_spacing: 20.0, front_rib_d: 1.2, pin_d: 5.0, pin_tip: 0.25,
   pin_clear: null, roof: 0.6, pin_r_base: 2.65, pin_r_lid: 2.85, pin_flat: 0.4,
   head_r: 5.0, head_t: 2.0, clip_t: 1.6, clip_snap: 0.25, end_gap: 0.3,
   // strap loops (carry)
@@ -137,7 +137,7 @@ export const LIMITS = Object.freeze({
   book_w: [20, 400], book_h: [20, 400], book_t: [2, 150],
   clear_xy: [0, 5], per_book: [0, 5], clear_z: [0, 10],
   wall: [1.0, 6.0], floor: [0.8, 5.0], corner_r: [0, 15], lip_h: [1.0, 6.0], lip_clear: [0.05, 1.0],
-  knuckle_r: [3.0, 12.0], knuckle_gap: [0.2, 1.5], hinge_inset: [0, 20], rib_t: [0, 6.0], rib_spacing: [8, 100],
+  knuckle_r: [3.0, 12.0], knuckle_gap: [0.2, 1.5], hinge_inset: [0, 20], rib_t: [0, 6.0], rib_spacing: [8, 100], front_rib_d: [0, 4.0],
   pin_d: [3.0, 10.0],
   pin_tip: [0, 1.0], pin_clear: [0.1, 1.0], roof: [0, 2.0], pin_r_base: [1.5, 6.5], pin_r_lid: [1.5, 7.0],
   pin_flat: [0, 1.0], head_r: [2.5, 12.0], head_t: [1.0, 5.0], clip_t: [0.8, 4.0], clip_snap: [0, 0.6],
@@ -1109,12 +1109,49 @@ class Case {
       slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + this.carryT()).subtract(this.carrySlotBox(y0))));
   }
 
+  /** y of each front rib's middle: opposite each place two hinge knuckles
+   *  meet, skipping any near a latch strap or snap tab and any on the
+   *  rounded corners (see bookcase.py). */
+  frontRibSpots() {
+    const a = this.a, t = a.rib_t;
+    if (a.front_rib_d <= 0) return [];
+    const [sites, half] = this.sealed
+      ? [this.latchSites(), a.strap_w / 2 + a.strap_gap + a.strap_lk + 2.0]
+      : [this.snapSites(), a.tab_w / 2 + 2.0];
+    const latches = sites.filter(st => st[2] === 0).map(st => st[1]);
+    const ys = this.knuckles.slice(1).map((k2, i) => (this.knuckles[i][1] + k2[0]) / 2);
+    return ys.filter(y => this.ri + t <= y && y <= this.Li - this.ri - t && latches.every(yl => Math.abs(y - yl) > half + t / 2));
+  }
+
+  /** Ribs on the front wall's outer face, base and lid, opposite where the
+   *  hinge knuckles meet. Plain: front_rib_d deep, each half's full height.
+   *  Sealed: under the rim flange, flush with it. */
+  frontRibs() {
+    const a = this.a, w = a.wall, Hh = this.Hh, x0 = this.Wi + a.wall / 2, t = a.rib_t;
+    const ys = this.frontRibSpots();
+    if (!ys.length) return [null, null];
+    let x1, zb, zl;
+    if (this.sealed) {
+      x1 = this.Wi + this.back; zb = [-Hh, -a.flange_h]; zl = [a.flange_h_lid, Hh];
+    } else {
+      x1 = this.Wi + w + a.front_rib_d; zb = [-Hh, 0.0]; zl = [0.0, Hh];
+    }
+    return [union(ys.map(y => box(x0, y - t / 2, zb[0], x1, y + t / 2, zb[1]))),
+            union(ys.map(y => box(x0, y - t / 2, zl[0], x1, y + t / 2, zl[1])))];
+  }
+
   build(mode) {
     let [base, lid] = this.shells();
     if (this.a.carry) {
       const old = base;
       base = base.add(this.carryLugs());
       free(old);
+    }
+    const [fb, fl] = this.frontRibs();
+    if (fb) {
+      const ob = base, ol = lid;
+      base = base.add(fb); lid = lid.add(fl);
+      free(ob, ol, fb, fl);
     }
     const [bk, lk] = this.hinge(mode);
     if (this.sealed) {

@@ -708,11 +708,49 @@ class Case:
                       - self.carry_slot_box(y0) for y0 in self.carry_ys])
 
     # ---- assembly
+    def front_rib_spots(self):
+        """y of each front rib's middle: opposite each place two hinge
+        knuckles meet, skipping any near a latch strap or snap tab and any
+        on the rounded corners."""
+        a, t = self.a, self.a.rib_t
+        if a.front_rib_d <= 0:
+            return []
+        if self.sealed:
+            sites, half = self.latch_sites(), a.strap_w / 2 + a.strap_gap + a.strap_lk + 2.0
+        else:
+            sites, half = self.snap_sites(), a.tab_w / 2 + 2.0
+        latches = [y for x, y, ang, *_ in sites if ang == 0]
+        ys = [(k1[1] + k2[0]) / 2 for k1, k2 in zip(self.knuckles, self.knuckles[1:])]
+        return [y for y in ys
+                if self.ri + t <= y <= self.Li - self.ri - t and all(abs(y - yl) > half + t / 2 for yl in latches)]
+
+    def front_ribs(self):
+        """Ribs on the front wall's outer face, base and lid, opposite where
+        the hinge knuckles meet: the hinge's own ribs stiffen the back wall,
+        these the front. Plain: --front-rib-d deep, each half's full height,
+        so each prints standing on the bed. Sealed: they fill the space under
+        the rim flange, flush with it, so the case gets no bigger."""
+        a, w, Hh, x0, t = self.a, self.a.wall, self.Hh, self.Wi + self.a.wall / 2, self.a.rib_t
+        ys = self.front_rib_spots()
+        if not ys:
+            return None, None
+        if self.sealed:
+            x1 = self.Wi + self.back
+            zb, zl = (-Hh, -a.flange_h), (a.flange_h_lid, Hh)
+        else:
+            x1 = self.Wi + w + a.front_rib_d
+            zb, zl = (-Hh, 0.0), (0.0, Hh)
+        return (union([box(x0, y - t / 2, zb[0], x1, y + t / 2, zb[1]) for y in ys]),
+                union([box(x0, y - t / 2, zl[0], x1, y + t / 2, zl[1]) for y in ys]))
+
     def build(self, mode):
         base, lid = self.shells()
         bk, lk = self.hinge(mode)
         if self.a.carry:
             base = base + self.carry_lugs()
+        fb, fl = self.front_ribs()
+        if fb is not None:
+            base, lid = base + fb, lid + fl
         if self.sealed:
             bcut, lcut, sk = self.strap_latch()
             return (base + bk) - self.groove_cut - bcut, (lid - lcut) + lk + sk
@@ -1015,6 +1053,8 @@ def parse_args(argv=None):
     g.add_argument("--knuckle-r", dest="knuckle_r", type=float, default=5.5, help="knuckle radius (11 mm across)")
     g.add_argument("--knuckle-gap", dest="knuckle_gap", type=float, default=0.5, help="gap between knuckles and to the other half's wall")
     g.add_argument("--hinge-inset", dest="hinge_inset", type=float, default=3.0)
+    g.add_argument("--front-rib-d", dest="front_rib_d", type=float, default=1.2,
+                   help="plain cases: how far the front wall's ribs stand out (sealed: flush with the rim; 0: no front ribs)")
     g.add_argument("--rib-t", dest="rib_t", type=float, default=2.4,
                    help="thickness of the ribs that tie each hinge knuckle to the floor or top panel (0: none)")
     g.add_argument("--rib-spacing", dest="rib_spacing", type=float, default=20.0,

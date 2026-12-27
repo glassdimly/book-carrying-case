@@ -91,6 +91,14 @@ fused hinge was forced free). The rib's sloping edge is steeper than 45
 degrees, and the ribs stay inside the knuckle's own length, so they need no
 supports and don't touch the other half as the lid swings.
 
+The front wall gets ribs too, so it isn't the floppy side: 2.4 mm plates on
+the outside of both halves, opposite each place two hinge knuckles meet, so
+the base's and lid's ribs line up across the seam. On a plain case they stand
+out 1.2 mm (`--front-rib-d`, 0 for none) and run each half's full height; on a
+sealed case they fill the space under the rim flange, flush with it, so no
+part gets bigger. Ribs that would land near a latch strap or snap tab are left
+out. Each half prints standing on them, so they need no supports.
+
 A picture guide to the sealed case's parts and how they work together is in
 `explainer/`: `book-case-guide.jpg`, and an interactive 3D page
 (`index.html`, served with `scene.json`; rebuild that with
