@@ -37,9 +37,13 @@ thinspace/
   thinspace-fit-bands.stl  print first: two rings the book slides through
   two-piece-standard-bed/  base and lid print separately, joined by a printed pin
     plain/  plain-light/  sealed/  sealed-light/
+    plain-carry/  plain-light-carry/  sealed-carry/  sealed-light-carry/
   print-in-place-big-bed/  one print, already hinged (needs about 300 x 300 mm or more)
-    plain/  plain-light/  sealed/  sealed-light/
+    (the same eight)
 ```
+
+The `-carry` folders hold the same cases with two strap loops on the hinge
+side. The test pieces have none: their block is too short for loops.
 
 Files are named `<name>-<N>book-<style>-<part>.stl` (part: `inplace`, `base`
 or `lid`; a sealed case with three latch straps adds `-3straps` before it,

@@ -11,8 +11,12 @@ light) and both ways of printing, and lays the files out by printer size:
     <name>-fit-bands.stl            print first: slide a book through both rings
     two-piece-standard-bed/         base and lid print separately, plus a printed hinge pin
       plain/  plain-light/  sealed/  sealed-light/
+      plain-carry/  plain-light-carry/  sealed-carry/  sealed-light-carry/
     print-in-place-big-bed/         one print, already hinged, printed open flat
-      plain/  plain-light/  sealed/  sealed-light/
+      (the same eight)
+
+The -carry folders are the same cases with two strap loops on the hinge
+side (left out of the test pieces: the block is too short for them).
 
 Files a case shares with every other count (hinge pin, TPU gasket)
 are written once per folder. Use --zips DIR to also write one zip per folder.
@@ -38,6 +42,9 @@ STYLES = [  # (folder, extra bookcase.py args, one-line description)
     ("sealed", ["--sealed", "--gasket", "tpu"], "gasket and four latch straps that click shut, splash-proof"),
     ("sealed-light", ["--sealed", "--gasket", "tpu", "--light"], "sealed, thinner walls and panels"),
 ]
+CARRY = ("two strap loops on the hinge side, right under the hinge, for a shoulder strap "
+         "(25 mm webbing or snap hooks)")
+STYLES += [(f"{folder}-carry", extra + ["--carry"], f"{desc}; {CARRY}") for folder, extra, desc in STYLES]
 WAYS = {  # mode -> (folder, title)
     "pinned": ("two-piece-standard-bed", "Two pieces, for standard printers"),
     "inplace": ("print-in-place-big-bed", "One piece, printed in place, for big printers"),
@@ -95,6 +102,10 @@ def start_here(name, book, records, coupon):
           "   hinge and latches. The panels flex more when the case is empty.",
           "4. **How many books?** The number is in the file name (`1book` to `5book`).", ""]
     if not coupon:
+        L += ["5. **Carrying it on a strap?** The `-carry` folders are the same cases with two loops",
+              "   on the hinge side, right under the hinge, for 25 mm (1 in) webbing or a bag strap's",
+              "   snap hooks. Worn, the case hangs hinge up, so the lid stays shut.", ""]
+    if not coupon:
         L += [f"Print `{name}-fit-gauge.stl` and `{name}-fit-bands.stl` first (a few grams): if a book",
               "drops into the frame and slides through both rings, it fits every case here. Then print",
               "the matching test piece from `../test-pieces/`.", ""]
@@ -145,6 +156,8 @@ def main():
     out = a.out
     records, failed = [], False
     for style, extra, _ in STYLES:
+        if a.coupon and "--carry" in extra:
+            continue                    # the test block is too short for strap loops
         args = bookcase.parse_args(rest + extra + ["--mode", "both", "--out", out])
         recs, bad = bookcase.generate(
             args, lambda mode, s=style: out if mode == "shared" else os.path.join(out, WAYS[mode][0], s))
