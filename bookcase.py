@@ -297,8 +297,8 @@ class Case:
             lid_k = union([lid_k] + ribs["lid"])
         if a.carry:
             # each loop's solid ends are braces: the knuckle beside the gap,
-            # down to the floor and out over the loop's bar, so a strap's pull
-            # goes into the hinge and the floor, not the loop alone
+            # out over the loop's bar just under it, and a 45 degree web down
+            # the wall, so a strap's pull goes straight into the hinge
             br, p = self.carry_brace(), a.carry_post
             base_k = union([base_k] + [along_y(br, y, y + p) for wa, wb in self.windows for y in (wa - p, wb)])
 
@@ -670,42 +670,54 @@ class Case:
 
     # ---- strap loops (--carry)
     def carry_t(self):
-        """Loop thickness: --carry-t, kept 1 mm below the hinge knuckles."""
+        """Loop thickness: --carry-t, kept 1 mm above the floor."""
         return min(self.a.carry_t, self.Hh - self.a.knuckle_r - 1.0)
 
+    def carry_z(self):
+        """(bottom, top) of a loop's bar: its top level with the bottom of
+        the hinge knuckles, so the strap hangs the case from the hinge line
+        and passes over the bar under the hinge rod."""
+        top = -self.a.knuckle_r
+        return top - self.carry_t(), top
+
     def carry_brace(self):
-        """(x, z) section of a loop's brace: the knuckle, its web down the
-        wall to the floor, and the loop's bar, all one solid."""
+        """(x, z) section of a loop's brace: the knuckle, the loop's bar
+        just under it, and a web down the wall whose underside slopes at 45
+        degrees, so it prints without support; all one solid."""
         a, R, ax, Hh = self.a, self.a.knuckle_r, self.ax, self.Hh
-        wall_x, x_out, t = -a.wall / 2, -self.back - a.carry_slot - a.carry_bar, self.carry_t()
+        wall_x, x_out = -a.wall / 2, -self.back - a.carry_slot - a.carry_bar
+        z0, z1 = self.carry_z()
         circle = CrossSection.circle(R, quality=SEG).translate((ax, 0))
-        pts = CrossSection.hull_points([(wall_x, 0), (wall_x, -Hh), (x_out, -Hh), (x_out, -Hh + t)])
+        pts = CrossSection.hull_points([(wall_x, 0), (x_out, z1), (x_out, z0), (wall_x, z0 - (wall_x - x_out))])
         web = CrossSection.batch_hull([circle, pts])
         return circle + (web ^ CrossSection.square((80, Hh)).translate((ax - 30, -Hh)))
 
     def carry_slot_box(self, y0):
         """The slot of the loop that starts at y0 (base frame): beside the
         rim, --carry-w along the hinge, --carry-slot across."""
-        a, B, Hh = self.a, self.back, self.Hh
+        a, B = self.a, self.back
         ys = y0 + a.carry_post
         r = min(1.5, a.carry_slot / 2 - 0.01)
-        return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), -Hh - 1, -Hh + self.carry_t() + 1)
+        z0, z1 = self.carry_z()
+        return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), z0 - 1, z1 + 1)
 
     def carry_lugs(self):
         """Two strap loops on the hinge side of the base, toward the middle,
         each in a gap in the hinge: a flat bar standing out from the hinge
-        wall, flush with the floor so it prints on the bed, with a slot beside
-        the rim. It is the floor panel carried on past the wall, and its solid
-        ends are braced up into the base knuckles either side (carry_brace),
-        so a strap's pull goes into the panel and the hinge. 25 mm webbing
-        threads through the slot and round the bar, under the hinge rod, or a
-        bag strap's snap hook clips round the bar. Worn, the case hangs hinge
-        up, so the lid hangs closed. The loop stays inside the knuckles' reach
-        (no bigger bed) and clear of the open lid when printed in place."""
-        a, B, Hh = self.a, self.back, self.Hh
+        wall just under the knuckles, with a slot beside the rim. Its solid
+        ends are braced into the base knuckles either side (carry_brace), so
+        a strap's pull goes straight into the hinge; printed, the bar bridges
+        from one brace to the other. 25 mm webbing threads through the slot
+        and round the bar, under the hinge rod, or a bag strap's snap hook
+        clips round the bar. Worn, the case hangs hinge up, so the lid hangs
+        closed. The loop stays inside the knuckles' reach (no bigger bed),
+        and nearer the hinge axis than the lid's back wall ever comes, so the
+        lid swings clear of it."""
+        a, B = self.a, self.back
         x_out = -B - a.carry_slot - a.carry_bar
         L = self.carry_len
-        return union([slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + self.carry_t())
+        z0, z1 = self.carry_z()
+        return union([slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), z0, z1)
                       - self.carry_slot_box(y0) for y0 in self.carry_ys])
 
     # ---- assembly
@@ -914,9 +926,9 @@ def check(case, base, lid, mode, log):
     if case.a.carry:
         # the strap passes through the slot and folds round the bar: keep the
         # slot, and 2 mm above the loop over it, clear of everything
-        lt = case.carry_t()
+        z0, z1 = case.carry_z()
         room = union([case.carry_slot_box(y) for y in case.carry_ys])
-        room = room ^ box(-500, -500, -case.Hh, 500, 500, -case.Hh + lt + 2.0)
+        room = room ^ box(-500, -500, z0, 500, 500, z1 + 2.0)
         others = base + lid
         if mode == "pinned":
             others = others + case.pin_assembled()
@@ -1077,7 +1089,7 @@ def parse_args(argv=None):
     g.add_argument("--carry-w", dest="carry_w", type=float, default=26.0, help="slot length: the strap's width + 1 (25 mm webbing)")
     g.add_argument("--carry-slot", dest="carry_slot", type=float, default=5.0, help="slot width, for the strap or a snap hook")
     g.add_argument("--carry-bar", dest="carry_bar", type=float, default=5.0, help="width of the bar the strap wraps round")
-    g.add_argument("--carry-t", dest="carry_t", type=float, default=6.0, help="loop thickness (kept 1 mm below the hinge knuckles)")
+    g.add_argument("--carry-t", dest="carry_t", type=float, default=6.0, help="loop bar thickness (kept 1 mm above the floor)")
     g.add_argument("--carry-post", dest="carry_post", type=float, default=5.0, help="solid length either end of the slot")
     g = p.add_argument_group("snap latch, unsealed (mm)")
     g.add_argument("--tab-t", dest="tab_t", type=float, default=1.8, help="tab thickness")

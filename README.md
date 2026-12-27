@@ -227,11 +227,13 @@ under the hinge rod, or a bag strap's snap hook clips round the bar. Worn, the
 case hangs hinge side up, so the lid hangs shut and the latches face down and
 forward.
 
-Each loop sits in a gap in the hinge, between two of the base's knuckles. The
-loop is the floor panel carried on past the wall, 6 mm thick, and its solid
-ends are braces: each runs up into the base knuckle beside the gap and down
-the wall to the floor, so a strap's pull goes into the floor panel and the
-hinge, not into the loop alone. The hinge then has 9 knuckles in three groups
+Each loop sits in a gap in the hinge, between two of the base's knuckles,
+right under them: the top of its 6 mm bar is level with the bottom of the
+knuckles, so the case hangs from the hinge line. Its solid ends are braces:
+each runs into the base knuckle beside the gap and down the wall, with a 45°
+underside that prints without support, so a strap's pull goes straight into
+the hinge, not into the loop alone. Printed, the bar bridges the 26 mm from
+one brace to the other. The hinge then has 9 knuckles in three groups
 (5 on a short book). The loops stay within the hinge knuckles' reach, so no
 file needs a bigger bed, and the design check confirms the slot stays clear of
 the lid and the hinge rod. Books under about 93 mm tall are too short for

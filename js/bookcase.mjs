@@ -1077,37 +1077,48 @@ class Case {
 
   // ---- assembly
   // ---- strap loops (carry; see bookcase.py)
-  /** Loop thickness: carry_t, kept 1 mm below the hinge knuckles. */
+  /** Loop thickness: carry_t, kept 1 mm above the floor. */
   carryT() {
     return Math.min(this.a.carry_t, this.Hh - this.a.knuckle_r - 1.0);
   }
 
-  /** (x, z) section of a loop's brace: the knuckle, its web down the wall
-   *  to the floor, and the loop's bar, all one solid. */
+  /** [bottom, top] of a loop's bar: its top level with the bottom of the
+   *  hinge knuckles. */
+  carryZ() {
+    const top = -this.a.knuckle_r;
+    return [top - this.carryT(), top];
+  }
+
+  /** (x, z) section of a loop's brace: the knuckle, the loop's bar just
+   *  under it, and a web down the wall with a 45 degree underside. */
   carryBrace() {
     const a = this.a, R = a.knuckle_r, ax = this.ax, Hh = this.Hh;
-    const wall_x = -a.wall / 2, x_out = -this.back - a.carry_slot - a.carry_bar, t = this.carryT();
+    const wall_x = -a.wall / 2, x_out = -this.back - a.carry_slot - a.carry_bar;
+    const [z0, z1] = this.carryZ();
     const circle = CS.circle(R, SEG).translate([ax, 0]);
-    const pts = hullPoints([[wall_x, 0], [wall_x, -Hh], [x_out, -Hh], [x_out, -Hh + t]]);
+    const pts = hullPoints([[wall_x, 0], [x_out, z1], [x_out, z0], [wall_x, z0 - (wall_x - x_out)]]);
     const web = CS.hull([circle, pts]);
     return circle.add(web.intersect(CS.square([80, Hh]).translate([ax - 30, -Hh])));
   }
 
   /** The slot of the loop that starts at y0 (base frame). */
   carrySlotBox(y0) {
-    const a = this.a, B = this.back, Hh = this.Hh;
+    const a = this.a, B = this.back;
     const ys = y0 + a.carry_post;
     const r = Math.min(1.5, a.carry_slot / 2 - 0.01);
-    return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), -Hh - 1, -Hh + this.carryT() + 1);
+    const [z0, z1] = this.carryZ();
+    return slab(rrect(-B - a.carry_slot, ys, -B, ys + a.carry_w, r), z0 - 1, z1 + 1);
   }
 
   /** Two strap loops on the hinge side of the base, toward the middle, each
-   *  in a gap in the hinge and braced into the knuckles beside it. */
+   *  in a gap in the hinge just under the knuckles, braced into the knuckles
+   *  beside it. */
   carryLugs() {
-    const a = this.a, B = this.back, Hh = this.Hh;
+    const a = this.a, B = this.back;
     const x_out = -B - a.carry_slot - a.carry_bar, L = this.carry_len;
+    const [z0, z1] = this.carryZ();
     return union(this.carry_ys.map(y0 =>
-      slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), -Hh, -Hh + this.carryT()).subtract(this.carrySlotBox(y0))));
+      slab(rrect(x_out, y0, -a.wall / 2, y0 + L, 2.0), z0, z1).subtract(this.carrySlotBox(y0))));
   }
 
   /** y of each front rib's middle: opposite each place two hinge knuckles
@@ -1470,9 +1481,9 @@ function check(c, base, lid, mode, log) {
   if (c.a.carry) {
     // the strap passes through the slot and folds round the bar: keep the
     // slot, and 2 mm above the loop over it, clear of everything
-    const lt = c.carryT();
+    const [z0, z1] = c.carryZ();
     const slots = c.carry_ys.map(y => c.carrySlotBox(y));
-    const su = union(slots), cb = box(-500, -500, -c.Hh, 500, 500, -c.Hh + lt + 2.0);
+    const su = union(slots), cb = box(-500, -500, z0, 500, 500, z1 + 2.0);
     const room = su.intersect(cb);
     free(slots, su, cb);
     let others = base.add(lid);
