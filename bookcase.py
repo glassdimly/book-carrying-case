@@ -22,7 +22,7 @@ Hinge styles (--mode):
 Closures:
   default  three snap tabs: the middle of the front and of each end. Light,
            quick, not sealed.
-  --sealed splash-proof: a silicone cord (or printed TPU) gasket in a groove
+  --sealed splash-proof: a silicone cord (or printed soft TPU) gasket in a groove
            round the rim and a tongue on the lid that presses into it. Latch
            straps, hinged on the lid's top edge and printed with it (lying
            flat, folded out), pull the lid down onto the gasket. Swing a
@@ -1074,7 +1074,7 @@ def parse_args(argv=None):
                    help="sealed: 4 latch straps (front and ends), 3 (front only: the lid prints shorter, "
                         "the ends seal less surely), or auto: 4, or 3 if only that fits --bed; either way the rim "
                         "narrows a little if that is what fits --bed")
-    p.add_argument("--gasket", choices=["cord", "tpu"], default="cord", help="sealed: silicone cord (buy) or a printed TPU ring")
+    p.add_argument("--gasket", choices=["cord", "tpu"], default="cord", help="sealed: silicone cord (buy) or a printed gasket in soft TPU (85A): a thin lip that bends as the lid shuts")
     p.add_argument("--name", default="book", help="file name prefix")
     p.add_argument("--out", default="stl", help="output folder")
     p.add_argument("--no-check", action="store_true", help="skip the (slow) swing/fit checks")

@@ -204,9 +204,12 @@ it with `python explainer/inplace_guide.py`).
   times stiffer than 50A silicone, so a solid or hollow ring squeezed as far
   as the cord needs far more force than the latch straps give (the first
   printed ring stopped them closing). The lip bends over instead, like a
-  wiper blade, and pushes back about as hard as the cord. Print it in 85A
-  (soft) TPU; `--tpu-base`, `--tpu-lip` and `--tpu-lean` change the strip,
-  the lip's width and its lean.
+  wiper blade, and pushes back about as hard as the cord; printed, it seals
+  and the straps close over it. **Print it in soft TPU, 85A** (e.g. Siraya
+  Tech Flex TPU 85A at 220 °C, 45 °C bed, 25 mm/s): harder 95A TPU makes the
+  lip stiffer. Press it into the groove strip down, lip up and leaning
+  outward. `--tpu-base`, `--tpu-lip` and `--tpu-lean` change the strip, the
+  lip's width and its lean.
 
 ### What to buy (per case)
 
@@ -217,6 +220,9 @@ it with `python explainer/inplace_guide.py`).
 Cut the cord 1 to 2 mm longer than printed, press it into the groove, and put
 the butt joint in the middle of the back. A dab of RTV silicone sealant holds
 the joint (ordinary superglue doesn't bond silicone without a primer).
+
+Or print the gasket instead (`--gasket tpu`, in soft 85A TPU; see Gasket
+choice above): one piece, no joint, nothing to buy but the filament.
 
 If you use a different cord, pass its size with `--cord-d`. The groove,
 tongue and strap hooks all follow from it.

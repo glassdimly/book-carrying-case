@@ -54,7 +54,7 @@ PART_NOTES = {
     "base": "bottom half, print on its back",
     "lid": "top half, print on its back (sealed: with its latch straps, folded out)",
     "hinge-pin": "printed hinge rod with a head, plus 2 snap clips (1 spare); same for every count",
-    "gasket-tpu": "optional printed TPU gasket; or buy 2.62 mm silicone cord (see README)",
+    "gasket-tpu": "printed gasket: print in soft TPU (85A), strip down, lip up; or buy 2.62 mm silicone cord (see README)",
     "fit-gauge": "1.2 mm frame with the inside footprint: drop a book in to check its width and height",
     "fit-bands": "two 1.2 mm rings: slide a book through each to check its thickness too",
 }
@@ -99,7 +99,8 @@ def start_here(name, book, records, coupon):
           "2. **Plain or sealed?** Plain has three snap latches, on the front and both ends: quick,",
           "   light, keeps dust out. Press each tab outward to open. Sealed has a",
           "   gasket and four latch straps, printed with the lid, that click shut and won't shake",
-          "   open: splash-proof, heavier, no screws.",
+          "   open: splash-proof, heavier, no screws. Print the `-gasket-tpu` file in soft TPU (85A)",
+          "   and press it into the groove, strip down and lip up; or use 2.62 mm silicone cord.",
           "3. **Regular or light?** Light has thinner walls and panels, same outside size, same",
           "   hinge and latches. The panels flex more when the case is empty.",
           "4. **How many books?** The number is in the file name (`1book` to `5book`).", ""]
