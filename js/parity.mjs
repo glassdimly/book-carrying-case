@@ -61,6 +61,11 @@ SETS.push({id: 'thinspace-sealed-twist-light-ender', args: [...THIN, '--counts',
 // a printer too short for the tall case: build height rules out the 8-book halves
 SETS.push({id: 'thinspace-plain-short-printer', args: [...THIN, '--counts', '2,8', '--mode', 'pinned', '--light',
   '--bed', '300x300x100']});
+// six straps: two on each end as well, built in (in place and two piece) and twist-on
+SETS.push({id: 'thinspace-sealed-light-carry-6straps', args: [...THIN, '--counts', '1', '--mode', 'both', '--sealed', '--light',
+  '--carry', '--gasket', 'tpu', '--straps', '6']});
+SETS.push({id: 'thinspace-sealed-twist-6straps', args: [...THIN, '--counts', '5', '--mode', 'pinned', '--sealed', '--twist',
+  '--straps', '6']});
 SETS.push({id: 'odd-sealed-twist-light-carry', args: ['--width', '90', '--height', '140', '--thickness', '18', '--counts', '2',
   '--mode', 'both', '--sealed', '--twist', '--light', '--carry', '--name', 'odd-t']});
 // strap loops: Thinspace plain and sealed, both modes

@@ -120,7 +120,13 @@ it with `python explainer/inplace_guide.py`).
 - **Latch straps, printed with the lid**, in both modes: no screws, nothing
   to assemble. In `inplace` the whole case is one print; in `pinned` the
   straps print hinged to the lid, so the lid file carries them.
-  - `--straps 4`: two on the front, one on each end, the surest seal.
+  - `--straps 4`: two on the front, one on each end.
+  - `--straps 6`: two on the front and two on each end, each end's pair
+    spaced like the front's (a quarter of the way in from each corner). With
+    four, the corners by the hinge are held only by the lid's stiffness
+    between the end strap and the first lid knuckle, and a printed case
+    leaked there; six hold those corners too. The surest seal, two more
+    straps to work. Needs a book at least 62 mm wide (63 with `--light`).
   - `--straps 3`: all three on the front, the end ones as near the corners
     as they fit. The lid prints without the end straps folded out from it,
     so it is as long as the base (for Thinspace, 182 × 217 mm instead of
@@ -343,6 +349,7 @@ divided by the number of books.
 | sealed: leaks | raise `--compress` (try 0.25) |
 | sealed: strap too loose / too stiff to click | change `--strap-detent` (0.5); the notch it drops into is `--strap-catch` (1.0) |
 | sealed, three straps: leaks at the ends | use `--straps 4` (the lid needs a bigger bed), or `--twist` |
+| sealed: leaks at a corner by the hinge | use `--straps 6`: two straps on each end, one near that corner |
 | twist-on strap won't go over the bar, or is loose on it | raise or lower `--twist-clear` (0.3) |
 | sealed: strap prints fused | raise `--strap-gap` (0.8), `--bed-chamfer` (0.6) or `--strap-pin-clear` (0.5 PETG, 0.4 PLA) |
 | hinge tears the wall when forced | keep the ribs (`--rib-t` 2.4); free a fused hinge with a little rocking, not one hard twist |

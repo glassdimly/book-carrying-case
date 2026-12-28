@@ -59,7 +59,7 @@ const OPTION_DEFAULTS = Object.freeze({
   counts: [1, 2, 3, 4, 5],
   mode: 'inplace',                                // inplace | pinned | both
   sealed: false,
-  straps: 'auto',                                 // sealed: auto | 4 | 3 latch straps
+  straps: 'auto',                                 // sealed: auto | 4 | 3 | 6 latch straps
   twist: false,                                   // sealed: twist-on straps, printed on their own
   gasket: 'cord',                                 // cord | tpu
   name: 'book',
@@ -180,7 +180,7 @@ export function validate(a) {
   const oneOf = (k, vals) => { if (!vals.includes(a[k])) errs.push(`${k} must be one of ${vals.join(', ')}`); };
   oneOf('mode', ['inplace', 'pinned', 'both']);
   oneOf('gasket', ['cord', 'tpu']);
-  oneOf('straps', ['auto', '4', '3']);
+  oneOf('straps', ['auto', '4', '3', '6']);
   oneOf('material', ['petg', 'pla']);
   if (typeof a.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(a.name)) {
     errs.push('name must be 1 to 40 letters, digits, - or _, starting with a letter or digit');
@@ -220,6 +220,9 @@ export function validate(a) {
   }
   if (a.sealed && a.straps === '3' && !strap3Fits(a)) {
     errs.push(`three latch straps need a book at least ${Math.ceil(2 * (strap3End(a) + strap3Span(a)) - 2 * a.clear_xy)} mm tall (or use 4 straps)`);
+  }
+  if (a.sealed && a.straps === '6' && !strap6Fits(a)) {
+    errs.push(`six latch straps need a book at least ${Math.ceil(strap6MinW(a) - 2 * a.clear_xy)} mm wide (or use 4 straps)`);
   }
   // strap loops sit in two gaps in the hinge, toward the middle
   const layout = hingeLayout(a, Li, a.hinge_inset);
@@ -577,7 +580,7 @@ class Case {
     this.Hh = Math.max(this.Di / 2 + f, 13.0);
     this.sealed = a.sealed;
     this.twist = a.sealed && a.twist;               // twist-on straps, printed on their own
-    this.n_straps = a.sealed ? straps : 0;         // sealed: latch straps, 4 or 3
+    this.n_straps = a.sealed ? straps : 0;         // sealed: latch straps, 4, 3 or 6
     // rim flange, sealed only; rim: the whole rim (wall + flange), narrowed
     // by makeCase when that is what gets the case onto a.bed
     this.Fw = a.sealed ? (rim !== null ? rim - w : a.flange) : 0.0;
@@ -798,15 +801,20 @@ class Case {
   // ---- latch sites (sealed)
   /** (x, y, outward normal angle in degrees) of each latch strap, on the
    *  wall's outer face (not the flange face): four (two on the front, one on
-   *  each end) or three (all on the front, so the lid prints shorter). */
+   *  each end), three (all on the front, so the lid prints shorter) or six
+   *  (two on the front and two on each end, spaced like the front's, so the
+   *  corners by the hinge are held too). */
   latchSites() {
     const w = this.a.wall, Wi = this.Wi, Li = this.Li;
     if (this.n_straps === 3) {
       const e = strap3End(this.a);
       return [[Wi + w, e, 0], [Wi + w, Li / 2, 0], [Wi + w, Li - e, 0]];
     }
-    return [[Wi + w, Li * 0.25, 0], [Wi + w, Li * 0.75, 0],
-            [Wi / 2, Li + w, 90], [Wi / 2, -w, -90]];
+    const front = [[Wi + w, Li * 0.25, 0], [Wi + w, Li * 0.75, 0]];
+    if (this.n_straps === 6) {
+      return front.concat([[Li + w, 90], [-w, -90]].flatMap(([y, ang]) => [0.25, 0.75].map(f => [Wi * f, y, ang])));
+    }
+    return front.concat([[Wi / 2, Li + w, 90], [Wi / 2, -w, -90]]);
   }
 
   place(m, site) {
@@ -1291,6 +1299,15 @@ function strap3Fits(a) {
   return (a.book_h + 2 * a.clear_xy) / 2 - strap3End(a) >= strap3Span(a);
 }
 
+/** Six straps: the inside width that fits two on each end, a quarter of the
+ *  way in from each corner (as in bookcase.py). */
+function strap6MinW(a) {
+  return Math.max(4 * strap3End(a), 2 * strap3Span(a));
+}
+function strap6Fits(a) {
+  return a.book_w + 2 * a.clear_xy >= strap6MinW(a);
+}
+
 const GROOVE_SIDE_MIN = 1.0;   // plastic each side of the gasket groove, at the narrowest rim
 
 /** The narrowest rim (wall + flange) a sealed case can have: the strap hook
@@ -1336,7 +1353,7 @@ function rimCutNeeded(c, base, lid, mode, bed) {
  *  flange is left to its default. Every size comes from this book and count,
  *  never a table. */
 function makeCase(a, n, mode) {
-  const c0 = new Case(a, n, mode, a.straps === '3' ? 3 : 4);
+  const c0 = new Case(a, n, mode, a.straps === '3' || a.straps === '6' ? Number(a.straps) : 4);
   const [base0, lid0] = c0.build(mode);
   if (!(c0.sealed && a.bed) || caseFits(c0, base0, lid0, mode, a.bed)) return [c0, base0, lid0];
   const counts = [c0.n_straps].concat(a.straps === 'auto' && strap3Fits(a) ? [3] : []);
@@ -1716,7 +1733,7 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
           const [c, base, lid] = makeCase(a, n, mode);
           const narrow = c.sealed && c.back < a.wall + a.flange - 1e-9;
           const rimTag = narrow ? `-rim${fmtG(c.back)}` : '';
-          const tag = `${a.name}-${n}book-${v}` + (c.n_straps === 3 ? '-3straps' : '') + rimTag;
+          const tag = `${a.name}-${n}book-${v}` + (c.n_straps === 3 || c.n_straps === 6 ? `-${c.n_straps}straps` : '') + rimTag;
           const B = c.back;
           log(`  ${n} book(s), ${v}, ${mode === 'inplace' ? 'one piece, print in place' : 'two piece'}: `
               + `inside ${fmtF(c.Wi, 1)} x ${fmtF(c.Li, 1)} x ${fmtF(c.Di, 1)} mm, `
@@ -1760,6 +1777,7 @@ export function generate(wasm, params, {log: logFn = null, check: doCheck = true
             }
           }
           if (c.n_straps === 3) log("       3 latch straps, all on the front: water-test it, the ends are held by the lid's stiffness alone");
+          if (c.n_straps === 6) log("       6 latch straps: two on the front and two on each end, so the corners by the hinge are held too");
           if (narrow) {
             log(`       rim narrowed to ${fmtG(c.back)} mm (from ${fmtG(a.wall + a.flange)}) so it fits your bed: `
                 + `${fmtF((c.back - c.Gw) / 2, 2)} mm beside the gasket groove`);
@@ -1820,23 +1838,31 @@ function printedParts(c, base, lid, mode) {
  * (twist: sealed with twist-on straps), each {fits: ?boolean (null without
  * params.bed), bed: smallest listed printer for its biggest part or null,
  * need: [w, d, h] printer that part needs (mm), size: [w, d, h] of that
- * part (mm), straps: 4, 3 or 0, rim: mm (sealed; under
+ * part (mm), straps: 4, 3, 6 or 0, rim: mm (sealed; under
  * 6 when narrowed to fit the bed), regular: whether it fits with regular
  * walls too (null without params.bed; false when only light walls let a
- * sealed rim narrow that far)}.
+ * sealed rim narrow that far)}. When the book is wide enough for six latch
+ * straps it also gives sealed6 and twist6: the same with six straps (no
+ * falling back to three).
  */
 export function plan(wasm, params, {onProgress = null} = {}) {
   return withKernel(wasm, params, () => {
     const n = Math.max(...params.counts);
     const out = {plain: {}, sealed: {}, twist: {}};
+    const designs = [['plain', false, false, 'auto'], ['sealed', true, false, 'auto'], ['twist', true, true, 'auto']];
+    if (strap6Fits(defaults({...params, wall: null, light: true, sealed: true}))) {
+      designs.push(['sealed6', true, false, '6'], ['twist6', true, true, '6']);
+      out.sealed6 = {};
+      out.twist6 = {};
+    }
     let done = 0;
-    for (const [key, sealed, twist] of [['plain', false, false], ['sealed', true, false], ['twist', true, true]]) {
+    for (const [key, sealed, twist, straps] of designs) {
       for (const mode of ['pinned', 'inplace']) {
-        if (onProgress) onProgress({done, total: 6});
+        if (onProgress) onProgress({done, total: 2 * designs.length});
         scope(() => {
           // params come resolved for one kind of case: the settings that
           // follow from kind and walls are worked out again for each
-          const redo = {wall: null, floor: null, flange: null, strap_pin_clear: null, counts: [n], sealed, twist};
+          const redo = {wall: null, floor: null, flange: null, strap_pin_clear: null, counts: [n], sealed, twist, straps};
           const a = defaults({...params, ...redo, light: true});
           const [c, base, lid] = makeCase(a, n, mode);
           // light walls fit: do regular ones? (the walls step greys them out if not)
