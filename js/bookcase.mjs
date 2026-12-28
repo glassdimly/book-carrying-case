@@ -81,6 +81,7 @@ const OPTION_DEFAULTS = Object.freeze({
   tab_t: 1.8, tab_w: 24.0, tab_window_w: 16.0, tab_gap: 0.4, tab_flex: 16.0, engage: 1.0, end_tab_pull: 0.8,
   // sealed
   cord_d: 2.62, compress: 0.20, groove_w_factor: 1.3, tongue_h: 1.5, tongue_clear: 0.4,
+  tpu_base: 0.6, tpu_lip: 0.9, tpu_lean: 1.2,
   flange: null, flange_h: 4.8, flange_h_lid: 5.5,
   // sealed, latch straps
   strap_w: 14.0, strap_t: 3.0, strap_kr: 4.0, strap_pin_d: 3.0, strap_lk: 4.5,
@@ -147,6 +148,7 @@ export const LIMITS = Object.freeze({
   tab_t: [1.0, 4.0], tab_w: [8, 60], tab_window_w: [4, 56], tab_gap: [0.1, 2.0], tab_flex: [6, 40],
   engage: [0.3, 3.0], end_tab_pull: [0, 3.0],
   cord_d: [1.0, 6.0], compress: [0.05, 0.4], groove_w_factor: [1.05, 2.0], tongue_h: [0.5, 4.0],
+  tpu_base: [0.2, 2.0], tpu_lip: [0.4, 3.0], tpu_lean: [0, 3.0],
   tongue_clear: [0.1, 1.0], flange: [2.0, 15.0], flange_h: [2.0, 15.0], flange_h_lid: [2.0, 15.0],
   strap_w: [6, 30], strap_t: [1.5, 6.0], strap_kr: [2.5, 8.0], strap_pin_d: [1.5, 8.0], strap_lk: [2.0, 10.0],
   twist_bar_d: [2.5, 8.0], twist_flat: [0.5, 3.5], twist_clear: [0.1, 1.0],
@@ -235,6 +237,12 @@ export function validate(a) {
     if (Gw - 2 * a.tongue_clear < 0.6) errs.push('tongue_clear leaves the tongue under 0.6 mm wide');
     const back = a.wall + a.flange;
     if (Gw > back - 0.8) errs.push('the gasket groove is wider than the rim: lower cord_d or groove_w_factor, or raise flange');
+    if (a.gasket === 'tpu') {
+      // the lip's foot stays on the strip and its top under the tongue
+      if (a.tpu_lean / 2 + a.tpu_lip / 2 > (Gw - 0.4) / 2) errs.push('tpu_lean and tpu_lip put the TPU lip off its strip');
+      if (a.tpu_lean / 2 + a.tpu_lip / 2 > Gw / 2 - a.tongue_clear) errs.push('tpu_lean and tpu_lip put the top of the TPU lip outside the tongue');
+      if (a.tpu_base > a.cord_d - 1) errs.push('tpu_base must leave at least 1 mm of TPU lip');
+    }
     // latch strap hook must fit under the flange (bookcase.py raises SystemExit otherwise)
     const s = a.compress * a.cord_d + 0.2;
     const rHalf = a.strap_detent + 0.2;
@@ -1066,12 +1074,17 @@ class Case {
   }
 
   /** Printed TPU ring for the groove: hollow, so it squashes more easily. */
+  /** Printed TPU gasket: a flat strip on the groove floor and a thin lip
+   *  leaning outward that bends as the lid shuts (as in bookcase.py). */
   gasketTpu() {
-    const d = this.a.cord_d, gm = this.g_mid;
+    const a = this.a, d = a.cord_d, gm = this.g_mid;
     const hw = (this.Gw - 0.4) / 2;
-    const ring = slab(this.off(gm + hw).subtract(this.off(gm - hw)), 0, d);
-    const chan = slab(this.off(gm + 0.6).subtract(this.off(gm - 0.6)), 0.8, d - 0.8);
-    return ring.subtract(chan);
+    const zb = a.tpu_base, t = a.tpu_lip / 2, run = a.tpu_lean;
+    const base = slab(this.off(gm + hw).subtract(this.off(gm - hw)), 0, zb);
+    const u0 = -run / 2, s = run / (d - zb);
+    const lean = (o, z0, z1) => M.hull([z0, z1 - 0.01].map(z => slab(this.off(gm + u0 + s * (z - zb) + o), z, z + 0.01)));
+    const lip = lean(t, zb - 0.2, d).subtract(lean(-t, zb - 0.7, d + 0.5));
+    return base.add(lip);
   }
 
   cordLength() {

@@ -657,12 +657,27 @@ class Case:
         return union([rod, clip.translate((0, w, 0)), clip.translate((2 * self.a.head_r + 3, w, 0))])
 
     def gasket_tpu(self):
-        """Printed TPU ring for the groove: hollow, so it squashes more easily."""
-        d, gm = self.a.cord_d, self.g_mid
+        """Printed TPU gasket for the groove: a flat strip on the groove's
+        floor and, standing on it, a thin lip leaning outward that the
+        tongue bends over as the lid shuts. TPU is several times stiffer than
+        soft silicone, so a solid or hollow ring squashed as far as the cord
+        needs far more force than the straps give; a leaning lip bends
+        instead, and pushes back about as hard as the cord.
+        --tpu-base (strip), --tpu-lip (lip width, two 0.45 mm lines),
+        --tpu-lean (how far the lip's top sits outward of its foot)."""
+        a = self.a
+        d, gm = a.cord_d, self.g_mid
         hw = (self.Gw - 0.4) / 2
-        ring = slab(self.off(gm + hw) - self.off(gm - hw), 0, d)
-        chan = slab(self.off(gm + 0.6) - self.off(gm - 0.6), 0.8, d - 0.8)
-        return ring - chan
+        zb, t, run = a.tpu_base, a.tpu_lip / 2, a.tpu_lean
+        base = slab(self.off(gm + hw) - self.off(gm - hw), 0, zb)
+        u0 = -run / 2                         # lip centre at z = zb, outward of g_mid
+        s = run / (d - zb)                    # outward per mm up
+
+        def lean(o, z0, z1):                  # off(gm + u(z) + o) from z0 to z1, hulled
+            return Manifold.batch_hull([slab(self.off(gm + u0 + s * (z - zb) + o), z, z + 0.01)
+                                        for z in (z0, z1 - 0.01)])
+        lip = lean(t, zb - 0.2, d) - lean(-t, zb - 0.7, d + 0.5)
+        return base + lip
 
     def cord_length(self):
         gm, r = self.g_mid, self.ri + self.g_mid
@@ -1128,6 +1143,9 @@ def parse_args(argv=None):
     g = p.add_argument_group("sealed (mm)")
     g.add_argument("--cord-d", dest="cord_d", type=float, default=2.62, help="gasket cord diameter (0.103 in = 2.62 mm)")
     g.add_argument("--compress", type=float, default=0.20, help="gasket squeeze when latched, fraction of cord diameter")
+    g.add_argument("--tpu-base", dest="tpu_base", type=float, default=0.6, help="--gasket tpu: strip on the groove floor (3 layers of 0.2)")
+    g.add_argument("--tpu-lip", dest="tpu_lip", type=float, default=0.9, help="--gasket tpu: lip width (two 0.45 mm lines)")
+    g.add_argument("--tpu-lean", dest="tpu_lean", type=float, default=1.2, help="--gasket tpu: lip top this far outward of its foot (about 30 degrees)")
     g.add_argument("--groove-w-factor", dest="groove_w_factor", type=float, default=1.3, help="groove width / cord diameter")
     g.add_argument("--tongue-h", dest="tongue_h", type=float, default=1.5)
     g.add_argument("--tongue-clear", dest="tongue_clear", type=float, default=0.4, help="gap each side of the tongue in the groove")

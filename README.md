@@ -198,8 +198,15 @@ it with `python explainer/inplace_guide.py`).
   gap, 0.71 mm pinned) and deepens the groove to match, so the squeeze along
   the back is the same as at the latches.
 - **Gasket choice:** `--gasket cord` (default) or `--gasket tpu`, which also
-  writes a hollow TPU ring for the groove. TPU 95A is much stiffer than soft
-  silicone, so it is there to test.
+  writes a printed TPU gasket for the groove: a flat 0.6 mm strip on the
+  groove floor with a thin lip standing on it, 0.9 mm wide (two 0.45 mm
+  lines) and leaning outward about 30 degrees. TPU, even 85A, is several
+  times stiffer than 50A silicone, so a solid or hollow ring squeezed as far
+  as the cord needs far more force than the latch straps give (the first
+  printed ring stopped them closing). The lip bends over instead, like a
+  wiper blade, and pushes back about as hard as the cord. Print it in 85A
+  (soft) TPU; `--tpu-base`, `--tpu-lip` and `--tpu-lean` change the strip,
+  the lip's width and its lean.
 
 ### What to buy (per case)
 
